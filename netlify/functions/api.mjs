@@ -2,23 +2,37 @@ import { getDatabase } from "@netlify/database";
 
 const db = getDatabase();
 
+// Slå caching helt fra i både Netlify CDN og Safari på iPad/iPhone
+const NO_CACHE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0"
+};
+
+async function getAllItems() {
+    return await db.sql`
+        SELECT id, text, checked, created_at
+        FROM shopping_items
+        ORDER BY checked ASC, created_at DESC
+    `;
+}
+
 export default async (req) => {
     try {
         // Hent indkøbsliste og indstillinger
         if (req.method === "GET") {
-            const items = await db.sql`
-                SELECT id, text, checked, created_at
-                FROM shopping_items
-                ORDER BY checked ASC, created_at DESC
-            `;
+            const items = await getAllItems();
             const settingsRows = await db.sql`
                 SELECT value FROM dashboard_settings WHERE key = 'main' LIMIT 1
             `;
 
-            return Response.json({
-                items,
-                settings: settingsRows[0]?.value || null
-            });
+            return Response.json(
+                {
+                    items,
+                    settings: settingsRows[0]?.value || null
+                },
+                { headers: NO_CACHE_HEADERS }
+            );
         }
 
         // Opdater indkøbsliste eller indstillinger
@@ -32,7 +46,11 @@ export default async (req) => {
                     VALUES (${String(body.text).trim()}, FALSE, ${createdAt})
                     RETURNING id, text, checked, created_at
                 `;
-                return Response.json({ item: inserted[0] });
+                const items = await getAllItems();
+                return Response.json(
+                    { item: inserted[0], items },
+                    { headers: NO_CACHE_HEADERS }
+                );
             }
 
             if (body.action === "toggle_item" && body.id) {
@@ -41,7 +59,11 @@ export default async (req) => {
                     SET checked = ${Boolean(body.checked)}
                     WHERE id = ${Number(body.id)}
                 `;
-                return Response.json({ ok: true });
+                const items = await getAllItems();
+                return Response.json(
+                    { ok: true, items },
+                    { headers: NO_CACHE_HEADERS }
+                );
             }
 
             if (body.action === "delete_item" && body.id) {
@@ -49,7 +71,11 @@ export default async (req) => {
                     DELETE FROM shopping_items
                     WHERE id = ${Number(body.id)}
                 `;
-                return Response.json({ ok: true });
+                const items = await getAllItems();
+                return Response.json(
+                    { ok: true, items },
+                    { headers: NO_CACHE_HEADERS }
+                );
             }
 
             if (body.action === "clear_checked") {
@@ -57,7 +83,11 @@ export default async (req) => {
                     DELETE FROM shopping_items
                     WHERE checked = TRUE
                 `;
-                return Response.json({ ok: true });
+                const items = await getAllItems();
+                return Response.json(
+                    { ok: true, items },
+                    { headers: NO_CACHE_HEADERS }
+                );
             }
 
             if (body.action === "save_settings" && body.settings) {
@@ -67,15 +97,27 @@ export default async (req) => {
                     ON CONFLICT (key)
                     DO UPDATE SET value = EXCLUDED.value
                 `;
-                return Response.json({ ok: true });
+                return Response.json(
+                    { ok: true },
+                    { headers: NO_CACHE_HEADERS }
+                );
             }
 
-            return Response.json({ error: "Ukendt handling" }, { status: 400 });
+            return Response.json(
+                { error: "Ukendt handling" },
+                { status: 400, headers: NO_CACHE_HEADERS }
+            );
         }
 
-        return new Response("Method Not Allowed", { status: 405 });
+        return new Response("Method Not Allowed", {
+            status: 405,
+            headers: NO_CACHE_HEADERS
+        });
     } catch (err) {
-        return Response.json({ error: err.message }, { status: 500 });
+        return Response.json(
+            { error: err.message },
+            { status: 500, headers: NO_CACHE_HEADERS }
+        );
     }
 };
 
