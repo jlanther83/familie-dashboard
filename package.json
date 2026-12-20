@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@netlify/database": "latest"
+    "@netlify/database": "latest",
+    "cheerio": "^1.0.0"
   }
 }
