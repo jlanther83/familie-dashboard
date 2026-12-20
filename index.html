@@ -133,22 +133,29 @@
 
             <!-- KORT 2: Min Google Kalender -->
             <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[260px] lg:min-h-0">
-                <div class="flex items-center justify-between mb-3 shrink-0">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-                        <h2 class="text-base font-bold">Google Kalender</h2>
+                <div class="flex items-center justify-between gap-2 mb-3 shrink-0">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0"></span>
+                        <h2 class="text-base font-bold truncate">Google Kalender</h2>
                     </div>
-                    <span id="gcal-mode-badge" class="text-xs font-medium text-slate-400">Kommende</span>
+                    <!-- 3-dages navigation -->
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button id="gcal-prev-3d" type="button" aria-label="Forrige 3 dage" class="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">‹</button>
+                        <button id="gcal-today-3d" type="button" title="Gå til i dag" class="px-2 h-7 rounded-lg bg-blue-50 dark:bg-blue-900/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors">
+                            <span id="gcal-mode-badge">I dag + 2</span>
+                        </button>
+                        <button id="gcal-next-3d" type="button" aria-label="Næste 3 dage" class="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">›</button>
+                    </div>
                 </div>
 
-                <!-- Standard listevisning (hvis intet link er angivet) -->
+                <!-- 3-dages oversigt (vises når iCal-feed er tilgængeligt eller ved standardvisning) -->
                 <div id="gcal-list-container" class="flex-1 overflow-y-auto custom-scroll space-y-2.5 pr-1">
                     <!-- Udfyldes af JS -->
                 </div>
 
-                <!-- Iframe-container til rigtig Google Kalender -->
+                <!-- Iframe-container til Google Kalender (begrænset til 3 dage ad gangen) -->
                 <div id="gcal-iframe-container" class="hidden flex-1 w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
-                    <iframe id="gcal-iframe" src="" class="w-full h-full border-0" frameborder="0" scrolling="no"></iframe>
+                    <iframe id="gcal-iframe" src="" class="w-full h-full border-0" frameborder="0" scrolling="yes"></iframe>
                 </div>
             </div>
         </section>
@@ -260,11 +267,11 @@
             </div>
 
             <form id="settings-form" class="space-y-4">
-                <!-- Google Kalender embed URL -->
+                <!-- Google Kalender embed eller iCal URL -->
                 <div>
-                    <label for="setting-gcal-url" class="block text-sm font-semibold mb-1">Google Kalender (Delings- eller indlejringslink)</label>
+                    <label for="setting-gcal-url" class="block text-sm font-semibold mb-1">Google Kalender (Delings-, indlejrings- eller iCal-link)</label>
                     <input id="setting-gcal-url" type="url" placeholder="https://calendar.google.com/calendar/..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-blue-500">
-                    <p class="text-xs text-slate-500 mt-1">Lad feltet stå tomt for at vise en enkel standard-liste.</p>
+                    <p class="text-xs text-slate-500 mt-1">Viser automatisk 3 dage ad gangen. Tip: Indsæt evt. din hemmelige iCal-adresse (.ics) fra Google Kalender for ekstra rummelig 3-dages visning.</p>
                 </div>
 
                 <!-- Navne på de to KampKlar hold -->
@@ -325,10 +332,11 @@
     <!-- ==================== JAVASCRIPT (Netlify Database, Vejr, Google Kalender & KampKlar) ==================== -->
     <script>
         // ---------- 1. KONFIGURATION & TILSTAND ----------
-        // Endepunktet til din Netlify Function, som taler med Netlify Database
         const API_URL = '/api/dashboard';
-        // Hvor ofte dashboardet tjekker for nye varer fra andre enheder (2 sek. for realtidsfølelse)
         const SYNC_INTERVAL_MS = 2000;
+        const STORAGE_SETTINGS_KEY = 'familiedashboard_settings_v5';
+        const STORAGE_SHOPPING_KEY = 'familiedashboard_shopping_v5';
+        const STORAGE_THEME_KEY = 'familiedashboard_theme';
 
         // Tjek om siden er åbnet som ren Indkøbsliste-app (?app=indkoeb)
         const isShoppingAppMode = new URLSearchParams(window.location.search).get('app') === 'indkoeb';
@@ -338,8 +346,14 @@
         let pendingMutations = 0;
         let isFetchingDb = false;
         let lastMutationFinishedAt = 0;
-        const STORAGE_SHOPPING_KEY = 'familiedashboard_shopping_v5';
 
+        // Tilstand til 3-dages Google Kalender
+        let gcalDayOffset = 0;
+        let gcalCachedEvents = null;
+        let gcalIcsUrlChecked = '';
+        let gcalIcsAvailable = false;
+
+        // Byer og koordinater til Open-Meteo vejrudsigt
         const CITIES = {
             'Viborg': { lat: 56.4532, lon: 9.4020 },
             'Aarhus': { lat: 56.1629, lon: 10.2039 },
@@ -360,230 +374,94 @@
             kk2Url: 'webcal://ical.dbu.dk/TeamActivities.ashx?userkey=bc9ce4f3-7d32-47a7-8ee6-922826f3bb42&clubkey=b1586c88-4157-4e02-bef5-d472137e6ce8&teamid=32&siteid=1'
         };
 
-        const DEFAULT_SHOPPING_ITEMS = [
-            { id: 'local-1', text: 'Mælk (2 liter)', checked: false, createdAt: 1 },
-            { id: 'local-2', text: 'Rugbrød & havregryn', checked: false, createdAt: 2 },
-            { id: 'local-3', text: 'Æbler og bananer', checked: false, createdAt: 3 }
-        ];
-
         const state = {
             settings: { ...DEFAULT_SETTINGS },
             shoppingItems: [],
             googleEvents: [
-                { time: 'I dag 16:00', title: 'Hente børn & indkøb', location: 'Føtex' },
-                { time: 'I morgen 08:30', title: 'Tandlæge', location: 'Viborg Tandpleje' }
+                { time: 'I dag • 16:00', title: 'Ingen Google Kalender tilsluttet', location: 'Åbn indstillinger (tandhjulet) for at indsætte dit link' }
             ]
         };
 
-        // ---------- 2. HJÆLPEFUNKTIONER ----------
+        // ---------- 2. HJÆLPEFUNKTIONER & LOKAL LAGRING ----------
         function escapeHtml(str) {
-            return String(str || '')
+            return String(str ?? '')
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#039;');
+                .replace(/'/g, '&#39;');
         }
 
-        function setSyncBadge(mode, label) {
-            const dot = document.getElementById('sync-dot');
-            const text = document.getElementById('sync-text');
-            const footerNote = document.getElementById('sync-footer-note');
-            const dbStatus = document.getElementById('setting-db-status');
-            if (!dot || !text) return;
-
-            dot.className = 'w-2 h-2 rounded-full';
-            if (mode === 'live') {
-                dot.classList.add('bg-emerald-500');
-                text.textContent = label || 'Netlify DB';
-                if (footerNote) footerNote.textContent = 'Synkroniseret via Netlify Database';
-                if (dbStatus) dbStatus.textContent = 'Forbundet til Netlify Database (/api/dashboard)';
-            } else if (mode === 'local') {
-                dot.classList.add('bg-slate-400');
-                text.textContent = label || 'Lokal';
-                if (footerNote) footerNote.textContent = 'Gemmes lokalt (tilslut Netlify DB for synk)';
-                if (dbStatus) dbStatus.textContent = 'Lokal tilstand (ingen /api/dashboard fundet)';
-            } else {
-                dot.classList.add('bg-amber-400');
-                text.textContent = label || 'Forbinder...';
-            }
-        }
-
-        function loadLocalCache() {
+        function loadLocalState() {
             try {
-                const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
-                if (raw) {
-                    const parsed = JSON.parse(raw);
+                const savedSettings = localStorage.getItem(STORAGE_SETTINGS_KEY);
+                if (savedSettings) {
+                    const parsed = JSON.parse(savedSettings);
                     state.settings = { ...DEFAULT_SETTINGS, ...parsed };
                 }
-            } catch (err) {
-                console.warn('Kunne ikke indlæse lokale indstillinger:', err);
-            }
+            } catch (_) {}
 
             try {
-                const rawItems = localStorage.getItem(STORAGE_SHOPPING_KEY);
-                if (rawItems) {
-                    const parsedItems = JSON.parse(rawItems);
-                    if (Array.isArray(parsedItems)) {
-                        state.shoppingItems = parsedItems;
+                const savedItems = localStorage.getItem(STORAGE_SHOPPING_KEY);
+                if (savedItems) {
+                    const parsed = JSON.parse(savedItems);
+                    if (Array.isArray(parsed)) {
+                        state.shoppingItems = parsed;
                     }
-                } else {
-                    state.shoppingItems = [...DEFAULT_SHOPPING_ITEMS];
                 }
-            } catch (err) {
-                state.shoppingItems = [...DEFAULT_SHOPPING_ITEMS];
-            }
-
-            applySettingsToHeader();
-            renderShoppingList();
+            } catch (_) {}
         }
 
         function saveLocalSettings() {
             try {
                 localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(state.settings));
-            } catch (err) {
-                console.warn('Kunne ikke gemme indstillinger lokalt:', err);
-            }
+            } catch (_) {}
         }
 
         function saveLocalShoppingItems() {
             try {
                 localStorage.setItem(STORAGE_SHOPPING_KEY, JSON.stringify(state.shoppingItems));
-            } catch (err) {
-                console.warn('Kunne ikke gemme indkøbsliste lokalt:', err);
+            } catch (_) {}
+        }
+
+        function updateSyncBadge(status, label, detail) {
+            const dot = document.getElementById('sync-dot');
+            const text = document.getElementById('sync-text');
+            const footer = document.getElementById('sync-footer-note');
+            const dbStatus = document.getElementById('setting-db-status');
+
+            if (dot) {
+                dot.className = 'w-2 h-2 rounded-full ' + (
+                    status === 'live' ? 'bg-emerald-500' :
+                    status === 'local' ? 'bg-amber-400' :
+                    'bg-rose-500'
+                );
             }
+            if (text) text.textContent = label;
+            if (footer && detail) footer.textContent = detail;
+            if (dbStatus && detail) dbStatus.textContent = detail;
         }
 
-        function applySettingsToHeader() {
-            const kk1Title = document.getElementById('kk1-title');
-            const kk2Title = document.getElementById('kk2-title');
-            const cityLabel = document.getElementById('weather-city-label');
-            if (kk1Title) kk1Title.textContent = state.settings.kk1Name || 'KampKlar – Philip';
-            if (kk2Title) kk2Title.textContent = state.settings.kk2Name || 'KampKlar – Emma';
-            if (cityLabel) cityLabel.textContent = state.settings.city || 'Viborg';
-        }
+        // ---------- 3. INDKØBSLISTE-APP TILSTAND (?app=indkoeb) ----------
+        function applyShoppingAppMode() {
+            if (!isShoppingAppMode) return;
+            document.title = 'Indkøbsliste';
+            const headerTitle = document.getElementById('header-title');
+            if (headerTitle) headerTitle.textContent = 'Indkøbsliste';
 
-        // ---------- 3. SYNKRONISERING MED NETLIFY DATABASE ----------
-        function applyServerItems(rows) {
-            if (!Array.isArray(rows)) return;
-            state.shoppingItems = rows.map((row) => ({
-                id: String(row.id),
-                text: row.text || '',
-                checked: Boolean(row.checked),
-                createdAt: Number(row.created_at || row.createdAt || 0)
-            }));
-            saveLocalShoppingItems();
-            renderShoppingList();
-        }
+            document.getElementById('col-left')?.classList.add('hidden');
+            document.getElementById('col-middle')?.classList.add('hidden');
 
-        async function fetchFromNetlifyDb(silent = false) {
-            // Undgå at en gammel hentning overskriver brugerens igangværende tryk
-            if (pendingMutations > 0 || isFetchingDb) return;
-
-            isFetchingDb = true;
-            const requestStartedAt = Date.now();
-
-            try {
-                // Cache-busting sikrer, at Safari på en ældre iPad aldrig viser gamle data
-                const res = await fetch(`${API_URL}?_t=${requestStartedAt}`, {
-                    method: 'GET',
-                    headers: {
-                        'Accept': 'application/json',
-                        'Cache-Control': 'no-cache'
-                    },
-                    cache: 'no-store'
-                });
-
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const data = await res.json();
-
-                isNetlifyDbActive = true;
-                setSyncBadge('live', 'Live');
-
-                // Ignorér svaret, hvis brugeren har ændret noget imens hentningen var undervejs
-                if (pendingMutations > 0 || requestStartedAt < lastMutationFinishedAt) {
-                    return;
-                }
-
-                if (Array.isArray(data.items)) {
-                    applyServerItems(data.items);
-                }
-
-                if (data.settings && typeof data.settings === 'object' && Object.keys(data.settings).length > 0) {
-                    const prevCity = state.settings.city;
-                    const prevGcal = state.settings.gcalUrl;
-                    const prevKk1 = state.settings.kk1Url;
-                    const prevKk2 = state.settings.kk2Url;
-
-                    state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
-                    saveLocalSettings();
-                    applySettingsToHeader();
-
-                    if (!isShoppingAppMode) {
-                        if (prevCity !== state.settings.city) fetchWeather();
-                        if (prevGcal !== state.settings.gcalUrl) renderGoogleCalendar();
-                        if (prevKk1 !== state.settings.kk1Url) loadKampKlarCard(1);
-                        if (prevKk2 !== state.settings.kk2Url) loadKampKlarCard(2);
-                    }
-                }
-            } catch (err) {
-                if (!silent) {
-                    isNetlifyDbActive = false;
-                    setSyncBadge('local', 'Lokal');
-                }
-            } finally {
-                isFetchingDb = false;
+            const main = document.getElementById('dashboard-main');
+            if (main) {
+                main.classList.remove('md:grid-cols-12');
+                main.classList.add('max-w-xl', 'w-full', 'mx-auto');
             }
-        }
-
-        async function postToNetlifyDb(payload) {
-            pendingMutations++;
-            try {
-                const res = await fetch(API_URL, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Cache-Control': 'no-cache'
-                    },
-                    cache: 'no-store',
-                    body: JSON.stringify(payload)
-                });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const data = await res.json();
-
-                isNetlifyDbActive = true;
-                setSyncBadge('live', 'Live');
-
-                return data;
-            } catch (err) {
-                if (isNetlifyDbActive) {
-                    console.error('Fejl ved skrivning til Netlify Database:', err);
-                }
-                return null;
-            } finally {
-                pendingMutations = Math.max(0, pendingMutations - 1);
-                lastMutationFinishedAt = Date.now();
+            const colShopping = document.getElementById('col-shopping');
+            if (colShopping) {
+                colShopping.classList.remove('md:col-span-4');
+                colShopping.classList.add('col-span-1');
             }
-        }
-
-        async function initNetlifySync() {
-            await fetchFromNetlifyDb(false);
-
-            // Start ALTID løbende synkronisering – også hvis første kald fejlede (f.eks. ved koldstart eller Wi-Fi-dvale)
-            if (syncTimer) clearInterval(syncTimer);
-            syncTimer = setInterval(() => {
-                if (!document.hidden) {
-                    fetchFromNetlifyDb(true);
-                }
-            }, SYNC_INTERVAL_MS);
-
-            // Hent straks friske data, når skærmen vækkes, appen åbnes igen eller Wi-Fi kommer tilbage
-            document.addEventListener('visibilitychange', () => {
-                if (!document.hidden) fetchFromNetlifyDb(true);
-            });
-            window.addEventListener('focus', () => fetchFromNetlifyDb(true));
-            window.addEventListener('pageshow', () => fetchFromNetlifyDb(true));
-            window.addEventListener('online', () => fetchFromNetlifyDb(false));
         }
 
         // ---------- 4. LIVE UR & DATO ----------
@@ -607,149 +485,256 @@
             }
         }
 
-        // ---------- 5. DAGENS VEJR (OPEN-METEO) ----------
+        // ---------- 5. DAGENS VEJR (Open-Meteo) ----------
         function getWeatherMeta(code) {
             if (code === 0) return { label: 'Klart vejr', icon: 'sun' };
-            if (code === 1 || code === 2) return { label: 'Let skyet', icon: 'partly' };
+            if ([1, 2].includes(code)) return { label: 'Let skyet', icon: 'partly' };
             if (code === 3) return { label: 'Overskyet', icon: 'cloud' };
-            if (code === 45 || code === 48) return { label: 'Tåge', icon: 'cloud' };
-            if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return { label: 'Regn', icon: 'rain' };
-            if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return { label: 'Sne', icon: 'snow' };
-            if (code >= 95) return { label: 'Tordenvejr', icon: 'rain' };
-            return { label: 'Skiftende vejr', icon: 'partly' };
+            if ([45, 48].includes(code)) return { label: 'Tåge', icon: 'cloud' };
+            if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) return { label: 'Regn', icon: 'rain' };
+            if ([71, 73, 75, 77, 85, 86].includes(code)) return { label: 'Sne', icon: 'snow' };
+            if ([95, 96, 99].includes(code)) return { label: 'Tordenvejr', icon: 'storm' };
+            return { label: 'Skiftende', icon: 'partly' };
         }
 
         function getWeatherSvg(type, sizeClass = 'w-11 h-11') {
             if (type === 'sun') {
-                return `<svg class="${sizeClass} text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>`;
+                return `<svg class="${sizeClass} text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2m10-10h-2M4 12H2m17.07-7.07l-1.41 1.41M6.34 17.66l-1.41 1.41m14.14 0l-1.41-1.41M6.34 6.34L4.93 4.93"/></svg>`;
             }
             if (type === 'rain') {
-                return `<svg class="${sizeClass} text-blue-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 15a4 4 0 01-.88-7.9A5.5 5.5 0 0117.5 8a3.5 3.5 0 01.5 6.96"/><path stroke-linecap="round" d="M8 19l-1 2m5-2l-1 2m5-2l-1 2"/></svg>`;
+                return `<svg class="${sizeClass} text-blue-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 14.899A7 7 0 1115.71 8h1.79a4.5 4.5 0 012.5 8.242M8 19v2m4-3v3m4-2v2"/></svg>`;
             }
             if (type === 'snow') {
-                return `<svg class="${sizeClass} text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 15a4 4 0 01-.88-7.9A5.5 5.5 0 0117.5 8a3.5 3.5 0 01.5 6.96"/><circle cx="9" cy="19" r="1" fill="currentColor"/><circle cx="13" cy="20" r="1" fill="currentColor"/><circle cx="16" cy="18.5" r="1" fill="currentColor"/></svg>`;
+                return `<svg class="${sizeClass} text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 14.899A7 7 0 1115.71 8h1.79a4.5 4.5 0 012.5 8.242M8 19h.01M12 20h.01M16 19h.01"/></svg>`;
+            }
+            if (type === 'storm') {
+                return `<svg class="${sizeClass} text-indigo-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 14.899A7 7 0 1115.71 8h1.79a4.5 4.5 0 012.5 8.242M13 13l-2 4h3l-2 4"/></svg>`;
             }
             if (type === 'cloud') {
-                return `<svg class="${sizeClass} text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 17h10a4 4 0 00.5-7.97A5.5 5.5 0 006.35 8.1 4 4 0 007 17z"/></svg>`;
+                return `<svg class="${sizeClass} text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/></svg>`;
             }
-            return `<svg class="${sizeClass} text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1.5M5.6 5.6l1.06 1.06M18.4 5.6l-1.06 1.06M4 12h1.5"/><path stroke-linecap="round" stroke-linejoin="round" class="text-slate-400" d="M8 18h9a3.5 3.5 0 00.4-6.98A4.5 4.5 0 008.6 9.8 3.5 3.5 0 008 18z"/></svg>`;
+            return `<svg class="${sizeClass} text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 0a4 4 0 013.87 3M17.66 6.34l-.71.71M6.34 6.34l.71.71M4 15a4 4 0 004 4h8a4.5 4.5 0 10-.5-8.97A5 5 0 006.1 11.2 4 4 0 004 15z"/></svg>`;
         }
 
         async function fetchWeather() {
             const cityName = state.settings.city || 'Viborg';
             const coords = CITIES[cityName] || CITIES['Viborg'];
-            const cityLabel = document.getElementById('weather-city-label');
-            if (cityLabel) cityLabel.textContent = cityName;
 
-            const url = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&wind_speed_unit=ms&timezone=Europe%2FCopenhagen&forecast_days=1`;
+            const cityEl = document.getElementById('weather-city-label');
+            if (cityEl) cityEl.textContent = cityName;
 
             try {
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&wind_speed_unit=ms&timezone=Europe%2FCopenhagen&forecast_days=1`;
                 const res = await fetch(url);
                 if (!res.ok) throw new Error('Vejrfejl');
                 const data = await res.json();
 
                 const currentTemp = Math.round(data.current.temperature_2m);
-                const wind = Math.round(data.current.wind_speed_10m);
-                const meta = getWeatherMeta(data.current.weather_code);
-                const maxT = Math.round(data.daily.temperature_2m_max[0]);
-                const minT = Math.round(data.daily.temperature_2m_min[0]);
-                const rainMax = data.daily.precipitation_probability_max[0] ?? 0;
+                const currentWind = Math.round(data.current.wind_speed_10m);
+                const currentMeta = getWeatherMeta(data.current.weather_code);
+                const maxTemp = Math.round(data.daily.temperature_2m_max[0]);
+                const minTemp = Math.round(data.daily.temperature_2m_min[0]);
+                const rainMax = data.daily.precipitation_probability_max?.[0] ?? 0;
 
                 document.getElementById('weather-temp').textContent = `${currentTemp}°`;
-                document.getElementById('weather-minmax').textContent = `H: ${maxT}° / L: ${minT}°`;
-                document.getElementById('weather-desc').textContent = meta.label;
-                document.getElementById('weather-wind').textContent = `${wind} m/s`;
+                document.getElementById('weather-minmax').textContent = `H: ${maxTemp}° / L: ${minTemp}°`;
+                document.getElementById('weather-desc').textContent = currentMeta.label;
+                document.getElementById('weather-wind').textContent = `${currentWind} m/s`;
                 document.getElementById('weather-rain').textContent = `${rainMax}%`;
-                document.getElementById('weather-icon').innerHTML = getWeatherSvg(meta.icon, 'w-12 h-12');
+                document.getElementById('weather-icon').innerHTML = getWeatherSvg(currentMeta.icon, 'w-12 h-12');
 
+                // 4 faste tidspunkter hen over dagen
                 const slots = [8, 12, 16, 20];
                 const hourlyEl = document.getElementById('weather-hourly');
-                hourlyEl.innerHTML = slots.map((hour) => {
-                    const temp = data.hourly.temperature_2m[hour] !== undefined
-                        ? `${Math.round(data.hourly.temperature_2m[hour])}°`
-                        : '--°';
-                    const hMeta = getWeatherMeta(data.hourly.weather_code[hour] ?? 0);
-                    return `
-                        <div class="flex flex-col items-center bg-slate-50 dark:bg-slate-800/60 rounded-xl py-2 px-1">
-                            <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">kl. ${String(hour).padStart(2, '0')}</span>
-                            <div class="my-1">${getWeatherSvg(hMeta.icon, 'w-5 h-5')}</div>
-                            <span class="text-xs font-bold">${temp}</span>
-                        </div>
-                    `;
-                }).join('');
+                if (hourlyEl && data.hourly?.temperature_2m) {
+                    hourlyEl.innerHTML = slots.map((hour) => {
+                        const t = Math.round(data.hourly.temperature_2m[hour] ?? currentTemp);
+                        const p = data.hourly.precipitation_probability?.[hour] ?? 0;
+                        const m = getWeatherMeta(data.hourly.weather_code?.[hour] ?? data.current.weather_code);
+                        return `
+                            <div class="flex flex-col items-center p-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                                <span class="text-[11px] font-medium text-slate-400">kl. ${String(hour).padStart(2, '0')}</span>
+                                <div class="my-1">${getWeatherSvg(m.icon, 'w-5 h-5')}</div>
+                                <span class="text-xs font-bold">${t}°</span>
+                                <span class="text-[10px] text-blue-500">${p}%</span>
+                            </div>
+                        `;
+                    }).join('');
+                }
             } catch (err) {
-                console.warn('Kunne ikke hente vejr:', err);
-                document.getElementById('weather-desc').textContent = 'Kunne ikke hente vejrdata';
+                console.warn('Vejr kunne ikke hentes:', err);
+                const descEl = document.getElementById('weather-desc');
+                if (descEl) descEl.textContent = 'Kunne ikke hente vejrdata';
             }
         }
 
-        // ---------- 6. GOOGLE KALENDER ----------
-        function buildGoogleCalendarEmbedUrl(rawUrl) {
+        // ---------- 6. GOOGLE KALENDER (3 DAGE AD GANGEN) ----------
+        function formatYmd(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}${m}${d}`;
+        }
+
+        function getThreeDayWindow(offsetDays = 0) {
+            const now = new Date();
+            const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays);
+            const days = [0, 1, 2].map((i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+            const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 2, 23, 59, 59, 999);
+            return {
+                start,
+                end,
+                days,
+                datesParam: `${formatYmd(days[0])}/${formatYmd(days[2])}`
+            };
+        }
+
+        function extractGoogleCalendarId(rawUrl) {
+            if (!rawUrl || !rawUrl.trim()) return '';
+            try {
+                const parsed = new URL(rawUrl.trim());
+                const src = parsed.searchParams.get('src');
+                if (src) return src;
+
+                const cid = parsed.searchParams.get('cid');
+                if (cid) {
+                    try {
+                        const decoded = atob(cid.replace(/-/g, '+').replace(/_/g, '/'));
+                        if (decoded.includes('@')) return decoded;
+                    } catch (_) {}
+                    return cid;
+                }
+            } catch (_) {}
+            return '';
+        }
+
+        function buildGoogleCalendarEmbedUrl(rawUrl, datesParam) {
             if (!rawUrl || !rawUrl.trim()) return '';
             const trimmed = rawUrl.trim();
 
             try {
                 const parsed = new URL(trimmed);
+                let embed;
 
                 if (parsed.pathname.includes('/calendar/embed')) {
-                    if (!parsed.searchParams.has('mode')) parsed.searchParams.set('mode', 'AGENDA');
-                    if (!parsed.searchParams.has('hl')) parsed.searchParams.set('hl', 'da');
-                    parsed.searchParams.set('showTitle', '0');
-                    parsed.searchParams.set('showPrint', '0');
-                    parsed.searchParams.set('showTabs', '0');
-                    parsed.searchParams.set('showCalendars', '0');
-                    parsed.searchParams.set('showTz', '0');
-                    return parsed.toString();
-                }
-
-                const cid = parsed.searchParams.get('cid');
-                if (cid) {
-                    let calId = cid;
-                    try {
-                        const decoded = atob(cid.replace(/-/g, '+').replace(/_/g, '/'));
-                        if (decoded.includes('@')) calId = decoded;
-                    } catch (_) {}
-                    const embed = new URL('https://calendar.google.com/calendar/embed');
+                    embed = new URL(parsed.toString());
+                } else {
+                    const calId = extractGoogleCalendarId(trimmed);
+                    if (!calId) return trimmed;
+                    embed = new URL('https://calendar.google.com/calendar/embed');
                     embed.searchParams.set('src', calId);
                     embed.searchParams.set('ctz', 'Europe/Copenhagen');
-                    embed.searchParams.set('mode', 'AGENDA');
-                    embed.searchParams.set('hl', 'da');
-                    embed.searchParams.set('showTitle', '0');
-                    embed.searchParams.set('showNav', '1');
-                    embed.searchParams.set('showDate', '1');
-                    embed.searchParams.set('showPrint', '0');
-                    embed.searchParams.set('showTabs', '0');
-                    embed.searchParams.set('showCalendars', '0');
-                    embed.searchParams.set('showTz', '0');
-                    return embed.toString();
                 }
 
-                return trimmed;
+                // Brug Dagsorden-visning begrænset til de 3 valgte dage og skjul overflødig topbar for mere plads
+                embed.searchParams.set('mode', 'AGENDA');
+                embed.searchParams.set('hl', 'da');
+                if (datesParam) {
+                    embed.searchParams.set('dates', datesParam);
+                }
+                embed.searchParams.set('showTitle', '0');
+                embed.searchParams.set('showNav', '0');
+                embed.searchParams.set('showDate', '0');
+                embed.searchParams.set('showPrint', '0');
+                embed.searchParams.set('showTabs', '0');
+                embed.searchParams.set('showCalendars', '0');
+                embed.searchParams.set('showTz', '0');
+                return embed.toString();
             } catch (_) {
                 return '';
             }
         }
 
-        function renderGoogleCalendar() {
+        function formatThreeDayBadge(days) {
+            if (gcalDayOffset === 0) return 'I dag + 2';
+            const first = days[0].toLocaleDateString('da-DK', { day: 'numeric', month: 'short' });
+            const last = days[2].toLocaleDateString('da-DK', { day: 'numeric', month: 'short' });
+            return `${first} – ${last}`;
+        }
+
+        function renderThreeDayCards(events, days) {
+            const listContainer = document.getElementById('gcal-list-container');
+            if (!listContainer) return;
+
+            const today = new Date();
+            const todayKey = formatYmd(today);
+            const tomorrowKey = formatYmd(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+
+            listContainer.innerHTML = days.map((dayDate) => {
+                const dayStart = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), 0, 0, 0, 0);
+                const dayEnd = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), 23, 59, 59, 999);
+                const key = formatYmd(dayDate);
+
+                const dayLabel = key === todayKey
+                    ? 'I dag'
+                    : key === tomorrowKey
+                        ? 'I morgen'
+                        : dayDate.toLocaleDateString('da-DK', { weekday: 'long' });
+                const dateShort = dayDate.toLocaleDateString('da-DK', { day: 'numeric', month: 'short' });
+
+                const dayEvents = events
+                    .filter((ev) => {
+                        if (!ev.start || !ev.start.date) return false;
+                        const evStart = ev.start.date;
+                        let evEnd = ev.end && ev.end.date ? ev.end.date : evStart;
+                        if (ev.start.allDay && evEnd > evStart) {
+                            evEnd = new Date(evEnd.getTime() - 1);
+                        }
+                        return evStart <= dayEnd && evEnd >= dayStart;
+                    })
+                    .sort((a, b) => {
+                        if (a.start.allDay !== b.start.allDay) return a.start.allDay ? -1 : 1;
+                        return a.start.date - b.start.date;
+                    });
+
+                const eventsHtml = dayEvents.length === 0
+                    ? `<div class="text-xs text-slate-400 dark:text-slate-500 italic py-1">Ingen aftaler</div>`
+                    : dayEvents.map((ev) => {
+                        const timeLabel = ev.start.allDay
+                            ? 'Heldag'
+                            : ev.end && ev.end.date && formatYmd(ev.start.date) === formatYmd(ev.end.date)
+                                ? `${ev.start.date.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' })}–${ev.end.date.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' })}`
+                                : `kl. ${ev.start.date.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' })}`;
+
+                        return `
+                            <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-700/80 shadow-2xs">
+                                <div class="text-xs font-semibold text-blue-600 dark:text-blue-400">${escapeHtml(timeLabel)}</div>
+                                <div class="text-sm font-bold mt-0.5 leading-snug">${escapeHtml(ev.summary || 'Aftale')}</div>
+                                ${ev.location ? `<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">${escapeHtml(ev.location)}</div>` : ''}
+                            </div>
+                        `;
+                    }).join('');
+
+                return `
+                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold uppercase tracking-wide capitalize ${key === todayKey ? 'text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-slate-300'}">${escapeHtml(dayLabel)}</span>
+                            <span class="text-xs font-medium text-slate-400 dark:text-slate-500">${escapeHtml(dateShort)}</span>
+                        </div>
+                        <div class="space-y-1.5">
+                            ${eventsHtml}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function renderGoogleCalendar(forceReloadIcs = false) {
             const listContainer = document.getElementById('gcal-list-container');
             const iframeContainer = document.getElementById('gcal-iframe-container');
             const iframe = document.getElementById('gcal-iframe');
             const badge = document.getElementById('gcal-mode-badge');
 
-            const embedUrl = buildGoogleCalendarEmbedUrl(state.settings.gcalUrl);
+            const rawUrl = (state.settings.gcalUrl || '').trim();
+            const window3d = getThreeDayWindow(gcalDayOffset);
 
-            if (embedUrl) {
-                listContainer.classList.add('hidden');
-                iframeContainer.classList.remove('hidden');
-                if (iframe.src !== embedUrl) {
-                    iframe.src = embedUrl;
-                }
-                if (badge) badge.textContent = 'Dagsorden';
-            } else {
+            if (badge) {
+                badge.textContent = formatThreeDayBadge(window3d.days);
+            }
+
+            if (!rawUrl) {
                 iframeContainer.classList.add('hidden');
                 listContainer.classList.remove('hidden');
-                if (badge) badge.textContent = 'Kommende';
-
                 listContainer.innerHTML = state.googleEvents.map((ev) => `
                     <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
                         <div class="text-xs font-semibold text-blue-600 dark:text-blue-400">${escapeHtml(ev.time)}</div>
@@ -757,19 +742,64 @@
                         ${ev.location ? `<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(ev.location)}</div>` : ''}
                     </div>
                 `).join('');
+                return;
+            }
+
+            // Hvis brugeren har indsat en direkte .ics-adresse (f.eks. Google Kalenders hemmelige iCal-link)
+            const isDirectIcs = /\.ics(\?|$)/i.test(rawUrl) || rawUrl.includes('/calendar/ical/');
+            if (isDirectIcs) {
+                iframeContainer.classList.add('hidden');
+                listContainer.classList.remove('hidden');
+
+                if (forceReloadIcs || gcalIcsUrlChecked !== rawUrl || !gcalCachedEvents) {
+                    listContainer.innerHTML = `<div class="text-sm text-slate-400 p-4 text-center">Henter 3-dages oversigt...</div>`;
+                    try {
+                        const icsText = await fetchIcsThroughProxy(rawUrl);
+                        const parsed = parseIcsEvents(icsText, true);
+                        gcalCachedEvents = parsed.events;
+                        gcalIcsUrlChecked = rawUrl;
+                        gcalIcsAvailable = true;
+                    } catch (err) {
+                        console.warn('Kunne ikke hente Google iCal-feed:', err);
+                        gcalIcsAvailable = false;
+                        listContainer.innerHTML = `<div class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 rounded-xl">Kunne ikke hente Google iCal-linket lige nu. Tjek linket i indstillinger.</div>`;
+                        return;
+                    }
+                }
+
+                if (gcalIcsAvailable && gcalCachedEvents) {
+                    renderThreeDayCards(gcalCachedEvents, window3d.days);
+                }
+                return;
+            }
+
+            // Standard: Google Kalender embed iframe begrænset til de 3 valgte dage
+            const embedUrl = buildGoogleCalendarEmbedUrl(rawUrl, window3d.datesParam);
+            if (embedUrl) {
+                listContainer.classList.add('hidden');
+                iframeContainer.classList.remove('hidden');
+                if (iframe.src !== embedUrl) {
+                    iframe.src = embedUrl;
+                }
             }
         }
 
-        // ---------- 7. KAMPKLAR (DBU iCal + Google Kalender backup) ----------
-        function normalizeIcalUrl(rawUrl) {
-            if (!rawUrl) return '';
-            return rawUrl.trim().replace(/^webcal:\/\//i, 'https://');
+        // ---------- 7. KAMPKLAR KALENDERE (DBU iCal + evt. Google Kalender fallback) ----------
+        function normalizeIcsUrl(url) {
+            return String(url || '').trim().replace(/^webcal:\/\//i, 'https://');
         }
 
-        function decodeBase64Utf8(b64) {
-            const binary = atob(b64);
-            const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-            return new TextDecoder('utf-8').decode(bytes);
+        function decodePossibleDataUri(text) {
+            if (!text || typeof text !== 'string') return '';
+            if (text.startsWith('data:') && text.includes('base64,')) {
+                try {
+                    const b64 = text.split('base64,')[1];
+                    const bin = atob(b64);
+                    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+                    return new TextDecoder('utf-8').decode(bytes);
+                } catch (_) {}
+            }
+            return text;
         }
 
         async function fetchWithTimeout(url, timeoutMs = 8000) {
@@ -777,75 +807,78 @@
             const timer = setTimeout(() => controller.abort(), timeoutMs);
             try {
                 const res = await fetch(url, { signal: controller.signal });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                return await res.text();
-            } finally {
                 clearTimeout(timer);
+                return res;
+            } catch (err) {
+                clearTimeout(timer);
+                throw err;
             }
         }
 
         async function fetchIcsThroughProxy(rawUrl) {
-            const httpsUrl = normalizeIcalUrl(rawUrl);
+            const httpsUrl = normalizeIcsUrl(rawUrl);
             const httpUrl = httpsUrl.replace(/^https:\/\//i, 'http://');
 
             const candidates = [
-                `https://api.allorigins.win/raw?url=${encodeURIComponent(httpsUrl)}`,
-                `https://api.allorigins.win/raw?url=${encodeURIComponent(httpUrl)}`,
-                `https://corsproxy.io/?${encodeURIComponent(httpsUrl)}`,
-                `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(httpUrl)}`
+                { url: `https://api.allorigins.win/get?url=${encodeURIComponent(httpsUrl)}`, isJson: true },
+                { url: `https://api.allorigins.win/raw?url=${encodeURIComponent(httpUrl)}`, isJson: false },
+                { url: `https://corsproxy.io/?${encodeURIComponent(httpsUrl)}`, isJson: false },
+                { url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(httpUrl)}`, isJson: false }
             ];
 
-            for (const proxyUrl of candidates) {
+            for (const candidate of candidates) {
                 try {
-                    let text = await fetchWithTimeout(proxyUrl, 7500);
-                    if (!text) continue;
+                    const res = await fetchWithTimeout(candidate.url, 8000);
+                    if (!res.ok) continue;
 
-                    if (text.startsWith('data:') && text.includes('base64,')) {
-                        const b64Part = text.split('base64,')[1];
-                        text = decodeBase64Utf8(b64Part);
+                    let text = '';
+                    if (candidate.isJson) {
+                        const json = await res.json();
+                        text = decodePossibleDataUri(json.contents || '');
+                    } else {
+                        text = decodePossibleDataUri(await res.text());
                     }
 
-                    if (text.includes('BEGIN:VCALENDAR')) {
+                    if (text && text.includes('BEGIN:VCALENDAR')) {
                         return text;
                     }
-                } catch (_) {}
+                } catch (_) {
+                    // Prøv næste proxy
+                }
             }
 
-            throw new Error('Kunne ikke hente iCal-feed fra DBU');
+            throw new Error('Kunne ikke hente kalenderdata fra serveren');
         }
 
-        function parseIcsDate(value) {
-            if (!value) return null;
-            const clean = value.trim();
-
-            if (/^\d{8}$/.test(clean)) {
-                const y = Number(clean.slice(0, 4));
-                const m = Number(clean.slice(4, 6)) - 1;
-                const d = Number(clean.slice(6, 8));
-                return { date: new Date(y, m, d), allDay: true };
-            }
-
-            const match = clean.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/);
-            if (match) {
-                const [, y, mo, d, h, mi, s, isUtc] = match;
-                const date = isUtc
-                    ? new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s))
-                    : new Date(+y, +mo - 1, +d, +h, +mi, +s);
-                return { date, allDay: false };
-            }
-            return null;
-        }
-
-        function unescapeIcsText(text) {
-            return String(text || '')
-                .replace(/\\n/gi, ' ')
+        function unescapeIcsText(str) {
+            return String(str || '')
+                .replace(/\\n/gi, ', ')
                 .replace(/\\,/g, ',')
                 .replace(/\\;/g, ';')
                 .replace(/\\\\/g, '\\')
                 .trim();
         }
 
-        function parseIcsEvents(icsText) {
+        function parseIcsDate(val) {
+            const clean = String(val || '').trim();
+            if (/^\d{8}$/.test(clean)) {
+                const y = Number(clean.slice(0, 4));
+                const m = Number(clean.slice(4, 6)) - 1;
+                const d = Number(clean.slice(6, 8));
+                return { date: new Date(y, m, d), allDay: true };
+            }
+            const match = clean.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/);
+            if (match) {
+                const [, y, m, d, hh, mm, ss, z] = match;
+                const date = z === 'Z'
+                    ? new Date(Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss)))
+                    : new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss));
+                return { date, allDay: false };
+            }
+            return null;
+        }
+
+        function parseIcsEvents(icsText, includeAllDates = false) {
             const unfolded = icsText.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '');
             const lines = unfolded.split(/\r?\n/);
 
@@ -876,6 +909,10 @@
                 }
             }
 
+            if (includeAllDates) {
+                return { calName, events };
+            }
+
             const now = new Date();
             const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
@@ -887,99 +924,103 @@
             return { calName, events: upcoming };
         }
 
-        function getActivityTag(summary) {
-            const s = (summary || '').toLowerCase();
-            if (s.includes('kamp') || s.includes(' - ')) {
-                return { text: 'Kamp', cls: 'bg-rose-50 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300' };
+        function formatKampKlarDate(startObj, endObj) {
+            const d = startObj.date;
+            const today = new Date();
+            const isToday = formatYmd(d) === formatYmd(today);
+            const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+            const isTomorrow = formatYmd(d) === formatYmd(tomorrow);
+
+            const dayPart = isToday
+                ? 'I dag'
+                : isTomorrow
+                    ? 'I morgen'
+                    : d.toLocaleDateString('da-DK', { weekday: 'short', day: 'numeric', month: 'short' });
+
+            if (startObj.allDay) return `${dayPart} • Heldag`;
+
+            const startTime = d.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+            if (endObj && endObj.date) {
+                const endTime = endObj.date.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+                return `${dayPart} • ${startTime}–${endTime}`;
+            }
+            return `${dayPart} • kl. ${startTime}`;
+        }
+
+        function classifyKampKlarBadge(summary) {
+            const s = String(summary || '').toLowerCase();
+            if (s.includes('kamp') || s.includes('vs') || s.includes(' - ')) {
+                return { text: 'Kamp', cls: 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300' };
             }
             if (s.includes('stævne') || s.includes('cup')) {
-                return { text: 'Stævne', cls: 'bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300' };
+                return { text: 'Stævne', cls: 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300' };
             }
             if (s.includes('træning')) {
-                return { text: 'Træning', cls: 'bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300' };
+                return { text: 'Træning', cls: 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300' };
             }
-            return { text: 'Aktivitet', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300' };
+            return { text: 'Aktivitet', cls: 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200' };
         }
 
-        function formatEventTime(start, end) {
-            const dayStr = start.date.toLocaleDateString('da-DK', {
-                weekday: 'short',
-                day: 'numeric',
-                month: 'short'
-            });
-
-            if (start.allDay) {
-                return `${dayStr} · Heldag`;
-            }
-
-            const startTime = start.date.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
-            if (end && end.date) {
-                const endTime = end.date.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
-                return `${dayStr} · ${startTime}–${endTime}`;
-            }
-            return `${dayStr} · kl. ${startTime}`;
-        }
-
-        async function loadKampKlarCard(slotNumber) {
-            const listEl = document.getElementById(`kk${slotNumber}-list`);
-            const url = slotNumber === 1 ? state.settings.kk1Url : state.settings.kk2Url;
-            const accentText = slotNumber === 1
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-orange-600 dark:text-orange-400';
-
+        async function loadKampKlarCard(num) {
+            const titleEl = document.getElementById(`kk${num}-title`);
+            const listEl = document.getElementById(`kk${num}-list`);
             if (!listEl) return;
 
-            if (!url || !url.trim()) {
-                listEl.innerHTML = `<div class="text-sm text-slate-400 p-3 text-center">Indsæt et KampKlar-link i indstillinger.</div>`;
+            const name = num === 1 ? state.settings.kk1Name : state.settings.kk2Name;
+            const url = (num === 1 ? state.settings.kk1Url : state.settings.kk2Url || '').trim();
+            const accentText = num === 1 ? 'text-emerald-600 dark:text-emerald-400' : 'text-orange-600 dark:text-orange-400';
+
+            if (titleEl) titleEl.textContent = name;
+
+            if (!url) {
+                listEl.innerHTML = `<div class="text-xs text-slate-400 p-3 text-center">Intet KampKlar-link angivet. Åbn indstillinger for at indsætte et link.</div>`;
                 return;
             }
 
-            if (url.includes('calendar.google.com')) {
-                const embedUrl = buildGoogleCalendarEmbedUrl(url);
-                listEl.innerHTML = `
-                    <div class="w-full h-full min-h-[180px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
-                        <iframe src="${escapeHtml(embedUrl)}" class="w-full h-full border-0" frameborder="0" scrolling="no"></iframe>
-                    </div>
-                `;
+            // Hvis brugeren har indsat et Google Kalender link i stedet for direkte DBU iCal
+            if (url.includes('calendar.google.com/calendar')) {
+                const embed = buildGoogleCalendarEmbedUrl(url);
+                listEl.innerHTML = `<iframe src="${escapeHtml(embed)}" class="w-full h-full min-h-[180px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white" frameborder="0"></iframe>`;
                 return;
             }
 
-            listEl.innerHTML = `<div class="text-sm text-slate-400 p-4 text-center">Henter aktiviteter fra KampKlar...</div>`;
+            listEl.innerHTML = `<div class="text-xs text-slate-400 p-4 text-center">Henter aktiviteter fra KampKlar...</div>`;
 
             try {
                 const icsText = await fetchIcsThroughProxy(url);
-                const { events } = parseIcsEvents(icsText);
+                const { events } = parseIcsEvents(icsText, false);
 
                 if (events.length === 0) {
-                    listEl.innerHTML = `<div class="text-sm text-slate-400 p-4 text-center">Ingen kommende aktiviteter i kalenderen.</div>`;
+                    listEl.innerHTML = `<div class="text-xs text-slate-400 p-4 text-center">Ingen kommende aktiviteter i kalenderen.</div>`;
                     return;
                 }
 
                 listEl.innerHTML = events.map((ev) => {
-                    const tag = getActivityTag(ev.summary);
+                    const badge = classifyKampKlarBadge(ev.summary);
+                    const dateLabel = formatKampKlarDate(ev.start, ev.end);
                     return `
-                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+                        <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
                             <div class="flex items-center justify-between gap-2">
-                                <span class="text-xs font-semibold capitalize ${accentText}">${escapeHtml(formatEventTime(ev.start, ev.end))}</span>
-                                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${tag.cls} shrink-0">${tag.text}</span>
+                                <span class="text-xs font-semibold capitalize ${accentText}">${escapeHtml(dateLabel)}</span>
+                                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${badge.cls}">${badge.text}</span>
                             </div>
-                            <div class="text-sm font-bold mt-1 leading-snug">${escapeHtml(ev.summary || 'Aktivitet')}</div>
+                            <div class="text-sm font-bold mt-0.5 leading-snug">${escapeHtml(ev.summary || 'Aktivitet')}</div>
                             ${ev.location ? `<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">${escapeHtml(ev.location)}</div>` : ''}
                         </div>
                     `;
                 }).join('');
             } catch (err) {
-                console.warn(`KampKlar ${slotNumber} fejl:`, err);
+                console.warn(`KampKlar ${num} fejl:`, err);
                 listEl.innerHTML = `
-                    <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
-                        <p class="font-semibold">DBU KampKlar svarede ikke lige nu.</p>
-                        <p>Tryk på <strong>Opdater</strong> om lidt – eller tilføj KampKlar-linket i Google Kalender ("Fra webadresse") og indsæt Google-linket herunder tandhjulet for 100% stabil visning.</p>
+                    <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+                        <p class="font-semibold">Kunne ikke hente fra DBU lige nu.</p>
+                        <p class="text-[11px] opacity-90">Tryk på <strong>Opdater</strong> om lidt – eller tilføj linket i Google Kalender og indsæt Google-linket i indstillinger for 100% stabil visning.</p>
                     </div>
                 `;
             }
         }
 
-        // ---------- 8. FÆLLES INDKØBSLISTE ----------
+        // ---------- 8. FÆLLES INDKØBSLISTE & NETLIFY DATABASE SYNK ----------
         function renderShoppingList() {
             const listEl = document.getElementById('shopping-list');
             const countEl = document.getElementById('shopping-count');
@@ -987,8 +1028,8 @@
             if (!listEl) return;
 
             const sorted = [...state.shoppingItems].sort((a, b) => {
-                if (a.checked !== b.checked) return a.checked ? 1 : -1;
-                return (b.createdAt || 0) - (a.createdAt || 0);
+                if (Boolean(a.checked) !== Boolean(b.checked)) return a.checked ? 1 : -1;
+                return (Number(b.created_at || b.createdAt || 0)) - (Number(a.created_at || a.createdAt || 0));
             });
 
             const remaining = sorted.filter((i) => !i.checked).length;
@@ -1003,8 +1044,8 @@
 
             if (sorted.length === 0) {
                 listEl.innerHTML = `
-                    <li class="text-center text-sm text-slate-400 py-8">
-                        Indkøbslisten er tom. Skriv en vare ovenfor!
+                    <li class="text-center text-sm text-slate-400 dark:text-slate-500 py-8">
+                        Indkøbslisten er tom – skriv en vare ovenfor!
                     </li>
                 `;
                 return;
@@ -1013,32 +1054,30 @@
             listEl.innerHTML = sorted.map((item) => `
                 <li class="flex items-center justify-between gap-2 p-2.5 rounded-xl border transition-colors ${
                     item.checked
-                        ? 'bg-slate-50/70 dark:bg-slate-800/30 border-slate-100 dark:border-slate-800/60 opacity-65'
-                        : 'bg-slate-50 dark:bg-slate-800/80 border-slate-100 dark:border-slate-800'
+                        ? 'bg-slate-50/70 dark:bg-slate-800/30 border-slate-100 dark:border-slate-800/60'
+                        : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200/70 dark:border-slate-700/60'
                 }">
                     <button
                         type="button"
-                        data-action="toggle"
-                        data-id="${escapeHtml(item.id)}"
+                        data-toggle-id="${escapeHtml(item.id)}"
                         class="flex items-center gap-3 flex-1 min-w-0 text-left py-0.5"
                     >
-                        <span class="w-6 h-6 rounded-lg flex items-center justify-center border-2 shrink-0 transition-colors ${
+                        <span class="w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-colors ${
                             item.checked
                                 ? 'bg-indigo-600 border-indigo-600 text-white'
                                 : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
                         }">
                             ${item.checked ? '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
                         </span>
-                        <span class="text-base font-medium truncate ${item.checked ? 'line-through text-slate-400' : ''}">
+                        <span class="text-base truncate ${item.checked ? 'line-through text-slate-400 dark:text-slate-500' : 'font-medium text-slate-800 dark:text-slate-100'}">
                             ${escapeHtml(item.text)}
                         </span>
                     </button>
                     <button
                         type="button"
-                        data-action="delete"
-                        data-id="${escapeHtml(item.id)}"
+                        data-delete-id="${escapeHtml(item.id)}"
                         aria-label="Slet vare"
-                        class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shrink-0"
+                        class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shrink-0"
                     >
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
@@ -1048,51 +1087,129 @@
             `).join('');
         }
 
-        async function addShoppingItem(text) {
-            const clean = text.trim();
-            if (!clean) return;
+        function applyServerItems(items) {
+            if (!Array.isArray(items)) return;
+            state.shoppingItems = items.map((row) => ({
+                id: String(row.id),
+                text: String(row.text || ''),
+                checked: Boolean(row.checked),
+                created_at: Number(row.created_at || row.createdAt || Date.now())
+            }));
+            saveLocalShoppingItems();
+            renderShoppingList();
+        }
 
-            const tempId = 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        async function fetchFromNetlifyDb(silent = false) {
+            if (isFetchingDb) return;
+            // Undgå at overskrive brugerens helt friske tryk mens en POST-forespørgsel kører
+            if (pendingMutations > 0 || (Date.now() - lastMutationFinishedAt < 1200)) return;
+
+            isFetchingDb = true;
+            try {
+                const res = await fetch(`${API_URL}?_t=${Date.now()}`, {
+                    method: 'GET',
+                    cache: 'no-store',
+                    headers: { 'Cache-Control': 'no-cache' }
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                isNetlifyDbActive = true;
+                updateSyncBadge('live', 'Live', 'Forbundet til Netlify Database (synk hvert 2. sek.)');
+
+                if (Array.isArray(data.items) && pendingMutations === 0) {
+                    applyServerItems(data.items);
+                }
+
+                if (data.settings && typeof data.settings === 'object') {
+                    const prevSettingsStr = JSON.stringify(state.settings);
+                    const merged = { ...DEFAULT_SETTINGS, ...data.settings };
+                    if (JSON.stringify(merged) !== prevSettingsStr) {
+                        state.settings = merged;
+                        saveLocalSettings();
+                        if (!isShoppingAppMode) {
+                            fetchWeather();
+                            renderGoogleCalendar(true);
+                            loadKampKlarCard(1);
+                            loadKampKlarCard(2);
+                        }
+                    }
+                }
+            } catch (err) {
+                isNetlifyDbActive = false;
+                if (!silent) {
+                    updateSyncBadge('local', 'Lokal', 'Lokal tilstand (deploy på Netlify for live synk)');
+                }
+            } finally {
+                isFetchingDb = false;
+            }
+        }
+
+        async function postToNetlifyDb(payload) {
+            pendingMutations++;
+            try {
+                const res = await fetch(`${API_URL}?_t=${Date.now()}`, {
+                    method: 'POST',
+                    cache: 'no-store',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                isNetlifyDbActive = true;
+                updateSyncBadge('live', 'Live', 'Forbundet til Netlify Database (synk hvert 2. sek.)');
+                return data;
+            } catch (_) {
+                isNetlifyDbActive = false;
+                updateSyncBadge('local', 'Lokal', 'Lokal tilstand (deploy på Netlify for live synk)');
+                return null;
+            } finally {
+                pendingMutations = Math.max(0, pendingMutations - 1);
+                lastMutationFinishedAt = Date.now();
+            }
+        }
+
+        function startSyncLoop() {
+            if (syncTimer) clearInterval(syncTimer);
+            syncTimer = setInterval(() => {
+                if (!document.hidden) {
+                    fetchFromNetlifyDb(true);
+                }
+            }, SYNC_INTERVAL_MS);
+        }
+
+        async function addShoppingItem(rawText) {
+            const text = rawText.trim();
+            if (!text) return;
+
+            const tempId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
             const createdAt = Date.now();
 
-            // Opdater UI med det samme for hurtig respons på iPad/iPhone
             state.shoppingItems.unshift({
                 id: tempId,
-                text: clean,
+                text,
                 checked: false,
-                createdAt
+                created_at: createdAt
             });
             saveLocalShoppingItems();
             renderShoppingList();
 
-            const res = await postToNetlifyDb({ action: 'add_item', text: clean, createdAt });
+            const res = await postToNetlifyDb({ action: 'add_item', text, createdAt });
             if (res && Array.isArray(res.items) && pendingMutations === 0) {
                 applyServerItems(res.items);
-            } else if (res && res.item) {
-                const idx = state.shoppingItems.findIndex((i) => i.id === tempId);
-                if (idx !== -1) {
-                    state.shoppingItems[idx] = {
-                        id: String(res.item.id),
-                        text: res.item.text,
-                        checked: Boolean(res.item.checked),
-                        createdAt: Number(res.item.created_at || createdAt)
-                    };
-                    saveLocalShoppingItems();
-                    renderShoppingList();
-                }
             }
         }
 
         async function toggleShoppingItem(id) {
-            const item = state.shoppingItems.find((i) => i.id === id);
+            const item = state.shoppingItems.find((i) => String(i.id) === String(id));
             if (!item) return;
 
             item.checked = !item.checked;
             saveLocalShoppingItems();
             renderShoppingList();
 
-            if (!id.startsWith('local-')) {
-                const res = await postToNetlifyDb({ action: 'toggle_item', id: Number(id), checked: item.checked });
+            if (!String(id).startsWith('local_')) {
+                const res = await postToNetlifyDb({ action: 'toggle_item', id, checked: item.checked });
                 if (res && Array.isArray(res.items) && pendingMutations === 0) {
                     applyServerItems(res.items);
                 }
@@ -1100,12 +1217,12 @@
         }
 
         async function deleteShoppingItem(id) {
-            state.shoppingItems = state.shoppingItems.filter((i) => i.id !== id);
+            state.shoppingItems = state.shoppingItems.filter((i) => String(i.id) !== String(id));
             saveLocalShoppingItems();
             renderShoppingList();
 
-            if (!id.startsWith('local-')) {
-                const res = await postToNetlifyDb({ action: 'delete_item', id: Number(id) });
+            if (!String(id).startsWith('local_')) {
+                const res = await postToNetlifyDb({ action: 'delete_item', id });
                 if (res && Array.isArray(res.items) && pendingMutations === 0) {
                     applyServerItems(res.items);
                 }
@@ -1126,60 +1243,26 @@
             }
         }
 
-        async function toggleShoppingItem(id) {
-            const item = state.shoppingItems.find((i) => i.id === id);
-            if (!item) return;
-
-            item.checked = !item.checked;
-            saveLocalShoppingItems();
-            renderShoppingList();
-
-            if (isNetlifyDbActive && !id.startsWith('local-')) {
-                await postToNetlifyDb({ action: 'toggle_item', id: Number(id), checked: item.checked });
-            }
-        }
-
-        async function deleteShoppingItem(id) {
-            state.shoppingItems = state.shoppingItems.filter((i) => i.id !== id);
-            saveLocalShoppingItems();
-            renderShoppingList();
-
-            if (isNetlifyDbActive && !id.startsWith('local-')) {
-                await postToNetlifyDb({ action: 'delete_item', id: Number(id) });
-            }
-        }
-
-        async function clearCheckedItems() {
-            const hasChecked = state.shoppingItems.some((i) => i.checked);
-            if (!hasChecked) return;
-
-            state.shoppingItems = state.shoppingItems.filter((i) => !i.checked);
-            saveLocalShoppingItems();
-            renderShoppingList();
-
-            if (isNetlifyDbActive) {
-                await postToNetlifyDb({ action: 'clear_checked' });
-            }
-        }
-
         // ---------- 9. TEMA & INDSTILLINGER ----------
         function initTheme() {
-            const savedTheme = localStorage.getItem('familiedashboard_theme');
-            if (savedTheme === 'dark') {
+            const saved = localStorage.getItem(STORAGE_THEME_KEY);
+            if (saved === 'dark') {
                 document.documentElement.classList.add('dark');
             }
         }
 
         function toggleTheme() {
             const isDark = document.documentElement.classList.toggle('dark');
-            localStorage.setItem('familiedashboard_theme', isDark ? 'dark' : 'light');
+            try {
+                localStorage.setItem(STORAGE_THEME_KEY, isDark ? 'dark' : 'light');
+            } catch (_) {}
         }
 
         function openSettingsModal() {
             document.getElementById('setting-gcal-url').value = state.settings.gcalUrl || '';
             document.getElementById('setting-kk1-name').value = state.settings.kk1Name || '';
-            document.getElementById('setting-kk2-name').value = state.settings.kk2Name || '';
             document.getElementById('setting-kk1-url').value = state.settings.kk1Url || '';
+            document.getElementById('setting-kk2-name').value = state.settings.kk2Name || '';
             document.getElementById('setting-kk2-url').value = state.settings.kk2Url || '';
             document.getElementById('setting-city').value = state.settings.city || 'Viborg';
 
@@ -1196,68 +1279,98 @@
 
         async function saveSettingsFromModal(e) {
             e.preventDefault();
-
             state.settings = {
                 gcalUrl: document.getElementById('setting-gcal-url').value.trim(),
-                kk1Name: document.getElementById('setting-kk1-name').value.trim() || 'KampKlar – Philip',
-                kk2Name: document.getElementById('setting-kk2-name').value.trim() || 'KampKlar – Emma',
+                kk1Name: document.getElementById('setting-kk1-name').value.trim() || 'KampKlar 1',
                 kk1Url: document.getElementById('setting-kk1-url').value.trim(),
+                kk2Name: document.getElementById('setting-kk2-name').value.trim() || 'KampKlar 2',
                 kk2Url: document.getElementById('setting-kk2-url').value.trim(),
-                city: document.getElementById('setting-city').value
+                city: document.getElementById('setting-city').value || 'Viborg'
             };
 
             saveLocalSettings();
-            applySettingsToHeader();
             closeSettingsModal();
 
             if (!isShoppingAppMode) {
+                gcalDayOffset = 0;
+                gcalCachedEvents = null;
                 fetchWeather();
-                renderGoogleCalendar();
+                renderGoogleCalendar(true);
                 loadKampKlarCard(1);
                 loadKampKlarCard(2);
             }
 
-            if (isNetlifyDbActive) {
-                await postToNetlifyDb({ action: 'save_settings', settings: state.settings });
-            }
+            await postToNetlifyDb({ action: 'save_settings', settings: state.settings });
         }
 
-        // ---------- 10. EVENT LISTENERS & OPSTART ----------
-        function applyAppMode() {
-            if (!isShoppingAppMode) return;
+        // ---------- 10. OPSTART & EVENT LISTENERS ----------
+        function init() {
+            initTheme();
+            loadLocalState();
+            applyShoppingAppMode();
 
-            document.title = 'Indkøbsliste';
-            const titleEl = document.getElementById('header-title');
-            const dateEl = document.getElementById('current-date');
-            const settingsBtn = document.getElementById('open-settings');
-            const colLeft = document.getElementById('col-left');
-            const colMiddle = document.getElementById('col-middle');
-            const colShopping = document.getElementById('col-shopping');
-            const shoppingCard = document.getElementById('shopping-card');
+            updateClock();
+            setInterval(updateClock, 1000);
 
-            if (titleEl) titleEl.textContent = 'Indkøbsliste';
-            if (dateEl) dateEl.classList.add('hidden');
-            if (settingsBtn) settingsBtn.classList.add('hidden');
-            if (colLeft) colLeft.classList.add('hidden');
-            if (colMiddle) colMiddle.classList.add('hidden');
+            renderShoppingList();
 
-            if (colShopping) {
-                colShopping.classList.remove('md:col-span-4');
-                colShopping.classList.add('md:col-span-12', 'w-full', 'max-w-xl', 'mx-auto');
+            if (!isShoppingAppMode) {
+                fetchWeather();
+                renderGoogleCalendar(true);
+                loadKampKlarCard(1);
+                loadKampKlarCard(2);
+
+                // Opdater vejr og KampKlar automatisk hver 30. minut
+                setInterval(() => {
+                    fetchWeather();
+                    loadKampKlarCard(1);
+                    loadKampKlarCard(2);
+                    if (gcalDayOffset === 0) renderGoogleCalendar(true);
+                }, 30 * 60 * 1000);
             }
-            if (shoppingCard) {
-                shoppingCard.classList.remove('min-h-[340px]');
-                shoppingCard.classList.add('min-h-[calc(100vh-96px)]');
-            }
-        }
 
-        function initEventListeners() {
+            // Start realtidssynk med Netlify Database
+            fetchFromNetlifyDb(false);
+            startSyncLoop();
+
+            // Hent friske data straks når skærmen vækkes eller Wi-Fi genoprettes
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) fetchFromNetlifyDb(true);
+            });
+            window.addEventListener('focus', () => fetchFromNetlifyDb(true));
+            window.addEventListener('online', () => fetchFromNetlifyDb(false));
+
+            // Indkøbsliste events
+            const shoppingForm = document.getElementById('shopping-form');
+            const shoppingInput = document.getElementById('shopping-input');
+            shoppingForm?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                if (!shoppingInput) return;
+                const val = shoppingInput.value;
+                shoppingInput.value = '';
+                addShoppingItem(val);
+            });
+
+            document.getElementById('shopping-list')?.addEventListener('click', (e) => {
+                const toggleBtn = e.target.closest('[data-toggle-id]');
+                if (toggleBtn) {
+                    toggleShoppingItem(toggleBtn.getAttribute('data-toggle-id'));
+                    return;
+                }
+                const deleteBtn = e.target.closest('[data-delete-id]');
+                if (deleteBtn) {
+                    deleteShoppingItem(deleteBtn.getAttribute('data-delete-id'));
+                }
+            });
+
+            document.getElementById('clear-checked-btn')?.addEventListener('click', clearCheckedItems);
+
+            // Knapper i topbar, vejr, kalender & indstillinger
             document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
             document.getElementById('open-settings')?.addEventListener('click', openSettingsModal);
             document.getElementById('close-settings')?.addEventListener('click', closeSettingsModal);
             document.getElementById('cancel-settings')?.addEventListener('click', closeSettingsModal);
             document.getElementById('settings-form')?.addEventListener('submit', saveSettingsFromModal);
-
             document.getElementById('settings-modal')?.addEventListener('click', (e) => {
                 if (e.target.id === 'settings-modal') closeSettingsModal();
             });
@@ -1265,58 +1378,22 @@
             document.getElementById('refresh-weather')?.addEventListener('click', fetchWeather);
             document.getElementById('refresh-kk1')?.addEventListener('click', () => loadKampKlarCard(1));
             document.getElementById('refresh-kk2')?.addEventListener('click', () => loadKampKlarCard(2));
-            document.getElementById('sync-badge')?.addEventListener('click', () => fetchFromNetlifyDb(false));
-            document.getElementById('shopping-form')?.addEventListener('submit', (e) => {
-                e.preventDefault();
-                const input = document.getElementById('shopping-input');
-                if (!input) return;
-                addShoppingItem(input.value);
-                input.value = '';
-                input.focus();
-            });
-
-            document.getElementById('shopping-list')?.addEventListener('click', (e) => {
-                const btn = e.target.closest('button[data-action]');
-                if (!btn) return;
-                const action = btn.dataset.action;
-                const id = btn.dataset.id;
-                if (action === 'toggle') toggleShoppingItem(id);
-                if (action === 'delete') deleteShoppingItem(id);
-            });
-
-            document.getElementById('clear-checked-btn')?.addEventListener('click', clearCheckedItems);
-        }
-
-        function bootDashboard() {
-            loadLocalCache();
-            applyAppMode();
-            initTheme();
-            initEventListeners();
-
-            updateClock();
-            setInterval(updateClock, 10000);
-
-            initNetlifySync();
-
-            if (!isShoppingAppMode) {
-                fetchWeather();
+            document.getElementById('gcal-prev-3d')?.addEventListener('click', () => {
+                gcalDayOffset -= 3;
                 renderGoogleCalendar();
-                loadKampKlarCard(1);
-                loadKampKlarCard(2);
-
-                setInterval(() => {
-                    fetchWeather();
-                    loadKampKlarCard(1);
-                    loadKampKlarCard(2);
-                }, 30 * 60 * 1000);
-            }
+            });
+            document.getElementById('gcal-today-3d')?.addEventListener('click', () => {
+                gcalDayOffset = 0;
+                renderGoogleCalendar();
+            });
+            document.getElementById('gcal-next-3d')?.addEventListener('click', () => {
+                gcalDayOffset += 3;
+                renderGoogleCalendar();
+            });
+            document.getElementById('sync-badge')?.addEventListener('click', () => fetchFromNetlifyDb(false));
         }
 
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', bootDashboard);
-        } else {
-            bootDashboard();
-        }
+        document.addEventListener('DOMContentLoaded', init);
     </script>
 </body>
 </html>
