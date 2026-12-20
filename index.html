@@ -153,9 +153,12 @@
                     <!-- Udfyldes af JS -->
                 </div>
 
-                <!-- Iframe-container til Google Kalender (begrænset til 3 dage ad gangen) -->
-                <div id="gcal-iframe-container" class="hidden flex-1 w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
-                    <iframe id="gcal-iframe" src="" class="w-full h-full border-0" frameborder="0" scrolling="yes"></iframe>
+                <!-- Iframe-container til Google Kalender (fallback hvis kalenderen er privat uden iCal-link) -->
+                <div id="gcal-iframe-container" class="hidden flex-1 flex flex-col w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                    <iframe id="gcal-iframe" src="" class="w-full flex-1 border-0 bg-white" frameborder="0" scrolling="yes"></iframe>
+                    <button id="gcal-iframe-hint" type="button" class="w-full px-3 py-1.5 text-[11px] font-medium text-left text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 border-t border-blue-100 dark:border-blue-900/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors shrink-0">
+                        Viser Googles standardliste (flere dage). Tryk her for at indsætte dit hemmelige iCal-link og få præcis 3 dage →
+                    </button>
                 </div>
             </div>
         </section>
@@ -334,9 +337,9 @@
             <form id="settings-form" class="space-y-4">
                 <!-- Google Kalender embed eller iCal URL -->
                 <div>
-                    <label for="setting-gcal-url" class="block text-sm font-semibold mb-1">Google Kalender (Delings-, indlejrings- eller iCal-link)</label>
-                    <input id="setting-gcal-url" type="url" placeholder="https://calendar.google.com/calendar/..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-blue-500">
-                    <p class="text-xs text-slate-500 mt-1">Viser automatisk 3 dage ad gangen.</p>
+                    <label for="setting-gcal-url" class="block text-sm font-semibold mb-1">Google Kalender (Hemmelig iCal-adresse for præcis 3 dage)</label>
+                    <input id="setting-gcal-url" type="url" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-blue-500">
+                    <p class="text-xs text-slate-500 mt-1">For præcis 3 dage: Åbn Google Kalender på computer → Indstillinger for din kalender → <strong>Integrer kalender</strong> → kopiér <strong>Hemmelig adresse i iCal-format</strong>.</p>
                 </div>
 
                 <!-- Navne på de to KampKlar hold -->
@@ -731,9 +734,98 @@
             return `${first} – ${last}`;
         }
 
+        // Udvider gentagne aftaler (RRULE) til det valgte 3-dages vindue
+        function expandEventsForWindow(events, windowStart, windowEnd) {
+            const DAY_MAP = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
+            const result = [];
+
+            for (const ev of events) {
+                if (!ev.start || !ev.start.date) continue;
+                if (!ev.rrule) {
+                    result.push(ev);
+                    continue;
+                }
+
+                const rules = {};
+                ev.rrule.split(';').forEach((part) => {
+                    const [k, v] = part.split('=');
+                    if (k && v) rules[k.toUpperCase()] = v.toUpperCase();
+                });
+
+                const freq = rules.FREQ;
+                const interval = Math.max(1, Number(rules.INTERVAL) || 1);
+                const countLimit = rules.COUNT ? Number(rules.COUNT) : Infinity;
+                const untilDate = rules.UNTIL ? parseIcsDate(rules.UNTIL)?.date : null;
+                const hardEnd = untilDate && untilDate < windowEnd ? untilDate : windowEnd;
+                const durationMs = ev.end && ev.end.date ? Math.max(0, ev.end.date - ev.start.date) : 0;
+                const exdates = new Set(ev.exdates || []);
+
+                if (ev.start.date > hardEnd) continue;
+
+                const byDayList = rules.BYDAY
+                    ? rules.BYDAY.split(',').map((d) => DAY_MAP[d.slice(-2)]).filter((n) => n !== undefined)
+                    : null;
+
+                let produced = 0;
+                let cursor = new Date(ev.start.date.getTime());
+                let guard = 0;
+
+                while (cursor <= hardEnd && produced < countLimit && guard < 1500) {
+                    guard++;
+
+                    if (freq === 'WEEKLY' && byDayList && byDayList.length > 0) {
+                        const weekStart = new Date(cursor.getTime());
+                        weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+                        for (let offset = 0; offset < 7; offset++) {
+                            const cand = new Date(weekStart.getTime());
+                            cand.setDate(weekStart.getDate() + offset);
+                            cand.setHours(ev.start.date.getHours(), ev.start.date.getMinutes(), ev.start.date.getSeconds(), 0);
+                            if (cand < ev.start.date || cand > hardEnd || produced >= countLimit) continue;
+                            if (!byDayList.includes(cand.getDay())) continue;
+                            produced++;
+                            if (exdates.has(formatYmd(cand))) continue;
+                            const candEnd = new Date(cand.getTime() + durationMs);
+                            if (cand <= windowEnd && candEnd >= windowStart) {
+                                result.push({
+                                    ...ev,
+                                    start: { date: cand, allDay: ev.start.allDay },
+                                    end: ev.end ? { date: candEnd, allDay: ev.end.allDay } : null
+                                });
+                            }
+                        }
+                        cursor.setDate(cursor.getDate() + 7 * interval);
+                    } else {
+                        produced++;
+                        if (!exdates.has(formatYmd(cursor))) {
+                            const cand = new Date(cursor.getTime());
+                            const candEnd = new Date(cand.getTime() + durationMs);
+                            if (cand <= windowEnd && candEnd >= windowStart) {
+                                result.push({
+                                    ...ev,
+                                    start: { date: cand, allDay: ev.start.allDay },
+                                    end: ev.end ? { date: candEnd, allDay: ev.end.allDay } : null
+                                });
+                            }
+                        }
+                        if (freq === 'DAILY') cursor.setDate(cursor.getDate() + interval);
+                        else if (freq === 'WEEKLY') cursor.setDate(cursor.getDate() + 7 * interval);
+                        else if (freq === 'MONTHLY') cursor.setMonth(cursor.getMonth() + interval);
+                        else if (freq === 'YEARLY') cursor.setFullYear(cursor.getFullYear() + interval);
+                        else break;
+                    }
+                }
+            }
+
+            return result;
+        }
+
         function renderThreeDayCards(events, days) {
             const listContainer = document.getElementById('gcal-list-container');
             if (!listContainer) return;
+
+            const windowStart = new Date(days[0].getFullYear(), days[0].getMonth(), days[0].getDate(), 0, 0, 0, 0);
+            const windowEnd = new Date(days[2].getFullYear(), days[2].getMonth(), days[2].getDate(), 23, 59, 59, 999);
+            const expandedEvents = expandEventsForWindow(events, windowStart, windowEnd);
 
             const today = new Date();
             const todayKey = formatYmd(today);
@@ -751,7 +843,7 @@
                         : dayDate.toLocaleDateString('da-DK', { weekday: 'long' });
                 const dateShort = dayDate.toLocaleDateString('da-DK', { day: 'numeric', month: 'short' });
 
-                const dayEvents = events
+                const dayEvents = expandedEvents
                     .filter((ev) => {
                         if (!ev.start || !ev.start.date) return false;
                         const evStart = ev.start.date;
@@ -825,30 +917,41 @@
             }
 
             const isDirectIcs = /\.ics(\?|$)/i.test(rawUrl) || rawUrl.includes('/calendar/ical/');
-            if (isDirectIcs) {
-                iframeContainer.classList.add('hidden');
-                listContainer.classList.remove('hidden');
+            const calId = !isDirectIcs ? extractGoogleCalendarId(rawUrl) : '';
+            const icsUrlToTry = isDirectIcs
+                ? rawUrl
+                : (calId ? `https://calendar.google.com/calendar/ical/${encodeURIComponent(calId)}/public/basic.ics` : '');
 
-                if (forceReloadIcs || gcalIcsUrlChecked !== rawUrl || !gcalCachedEvents) {
-                    listContainer.innerHTML = `<div class="text-sm text-slate-400 p-4 text-center">Henter 3-dages oversigt...</div>`;
+            if (icsUrlToTry) {
+                if (forceReloadIcs || gcalIcsUrlChecked !== icsUrlToTry) {
+                    if (isDirectIcs) {
+                        iframeContainer.classList.add('hidden');
+                        listContainer.classList.remove('hidden');
+                        listContainer.innerHTML = `<div class="text-sm text-slate-400 p-4 text-center">Henter 3-dages oversigt...</div>`;
+                    }
                     try {
-                        const icsText = await fetchIcsThroughProxy(rawUrl);
+                        const icsText = await fetchIcsThroughProxy(icsUrlToTry);
                         const parsed = parseIcsEvents(icsText, true);
                         gcalCachedEvents = parsed.events;
-                        gcalIcsUrlChecked = rawUrl;
+                        gcalIcsUrlChecked = icsUrlToTry;
                         gcalIcsAvailable = true;
                     } catch (err) {
                         console.warn('Kunne ikke hente Google iCal-feed:', err);
+                        gcalIcsUrlChecked = icsUrlToTry;
                         gcalIcsAvailable = false;
-                        listContainer.innerHTML = `<div class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 rounded-xl">Kunne ikke hente Google iCal-linket lige nu. Tjek linket i indstillinger.</div>`;
-                        return;
+                        if (isDirectIcs) {
+                            listContainer.innerHTML = `<div class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 rounded-xl">Kunne ikke hente Google iCal-linket lige nu. Tjek linket i indstillinger.</div>`;
+                            return;
+                        }
                     }
                 }
 
                 if (gcalIcsAvailable && gcalCachedEvents) {
+                    iframeContainer.classList.add('hidden');
+                    listContainer.classList.remove('hidden');
                     renderThreeDayCards(gcalCachedEvents, window3d.days);
+                    return;
                 }
-                return;
             }
 
             const embedUrl = buildGoogleCalendarEmbedUrl(rawUrl, window3d.datesParam);
@@ -981,6 +1084,14 @@
                     if (key === 'LOCATION') current.location = unescapeIcsText(val);
                     if (key === 'DTSTART') current.start = parseIcsDate(val);
                     if (key === 'DTEND') current.end = parseIcsDate(val);
+                    if (key === 'RRULE') current.rrule = val.trim();
+                    if (key === 'EXDATE') {
+                        current.exdates = current.exdates || [];
+                        val.split(',').forEach((dStr) => {
+                            const parsedEx = parseIcsDate(dStr);
+                            if (parsedEx && parsedEx.date) current.exdates.push(formatYmd(parsedEx.date));
+                        });
+                    }
                 }
             }
 
@@ -1692,6 +1803,10 @@
             document.getElementById('gcal-next-3d')?.addEventListener('click', () => {
                 gcalDayOffset += 3;
                 renderGoogleCalendar();
+            });
+            document.getElementById('gcal-iframe-hint')?.addEventListener('click', () => {
+                openSettingsModal();
+                document.getElementById('setting-gcal-url')?.focus();
             });
             document.getElementById('sync-badge')?.addEventListener('click', () => fetchFromNetlifyDb(false));
         }
