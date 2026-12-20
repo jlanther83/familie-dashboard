@@ -148,7 +148,7 @@
                     </div>
                 </div>
 
-                <!-- 3-dages oversigt (vises når iCal-feed er tilgængeligt eller ved standardvisning) -->
+                <!-- 3-dages oversigt -->
                 <div id="gcal-list-container" class="flex-1 overflow-y-auto custom-scroll space-y-2.5 pr-1">
                     <!-- Udfyldes af JS -->
                 </div>
@@ -198,61 +198,126 @@
             </div>
         </section>
 
-        <!-- HØJRE KOLONNE (4/12): Fælles Indkøbsliste (vises øverst på iPhone/mobil) -->
-        <section id="col-shopping" class="order-first md:order-none md:col-span-4 flex flex-col min-h-0">
-            <div id="shopping-card" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[340px] lg:min-h-0">
+        <!-- HØJRE KOLONNE (4/12): Fælles Indkøbsliste + ForældreIntra (vises øverst på iPhone/mobil) -->
+        <section id="col-shopping" class="order-first md:order-none md:col-span-4 flex flex-col gap-3 sm:gap-4 min-h-0">
+
+            <!-- KORT 5: Fælles indkøbsliste -->
+            <div id="shopping-card" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[260px] lg:min-h-0">
                 <!-- Overskrift -->
-                <div class="flex items-center justify-between gap-2 mb-3 shrink-0">
+                <div class="flex items-center justify-between gap-2 mb-2.5 shrink-0">
                     <div class="flex items-center gap-2 min-w-0">
                         <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0"></span>
                         <h2 class="text-base font-bold truncate">Fælles indkøbsliste</h2>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        <button id="sync-badge" type="button" title="Tryk for at synkronisere nu" class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
+                        <button id="sync-badge" type="button" title="Tryk for at synkronisere nu" class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
                             <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
                             <span id="sync-text">Forbinder...</span>
                         </button>
-                        <span id="shopping-count" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">0 mangler</span>
+                        <span id="shopping-count" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">0 mangler</span>
                     </div>
                 </div>
 
                 <!-- Simpelt inputfelt til at tilføje varer -->
-                <form id="shopping-form" class="flex gap-2 mb-3 shrink-0">
+                <form id="shopping-form" class="flex gap-2 mb-2.5 shrink-0">
                     <input
                         id="shopping-input"
                         type="text"
                         placeholder="Skriv en vare..."
                         autocomplete="off"
-                        class="flex-1 min-w-0 px-3.5 py-2.5 text-base rounded-xl bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
+                        class="flex-1 min-w-0 px-3 py-2 text-base rounded-xl bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                     >
                     <button
                         type="submit"
-                        class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-semibold text-base transition-all shrink-0 shadow-sm"
+                        class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-semibold text-sm transition-all shrink-0 shadow-sm"
                     >
                         Tilføj
                     </button>
                 </form>
 
                 <!-- Selve indkøbslisten (synkroniseres via Netlify Database) -->
-                <ul id="shopping-list" class="flex-1 overflow-y-auto custom-scroll space-y-2 pr-1">
+                <ul id="shopping-list" class="flex-1 overflow-y-auto custom-scroll space-y-1.5 pr-1">
                     <!-- Udfyldes af JS -->
                 </ul>
 
                 <!-- Bundlinje med status og ryd-knap -->
-                <div class="pt-3 mt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-                    <span id="sync-footer-note" class="text-xs text-slate-400 dark:text-slate-500">Synkroniserer via Netlify Database</span>
+                <div class="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                    <span id="sync-footer-note" class="text-[11px] text-slate-400 dark:text-slate-500 truncate">Synkroniserer via Netlify Database</span>
                     <button
                         id="clear-checked-btn"
                         type="button"
-                        class="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-700 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-40"
+                        class="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-700 px-2 py-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-40 shrink-0"
                     >
                         Ryd købte
                     </button>
                 </div>
             </div>
+
+            <!-- KORT 6: ForældreIntra (Ugeplan, Beskeder & Opslagstavle for både Emma & Philip) -->
+            <div id="foraeldreintra-card" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[260px] lg:min-h-0">
+                <div class="flex items-center justify-between gap-2 mb-2 shrink-0">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full bg-violet-600 shrink-0"></span>
+                        <h2 class="text-base font-bold truncate">ForældreIntra</h2>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button id="refresh-intra" type="button" class="text-xs text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors p-1" title="Opdater ForældreIntra">Opdater</button>
+                        <a id="intra-open-link" href="https://viborgrealskole.m.skoleintra.dk" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-violet-50 dark:hover:bg-violet-900/40 hover:text-violet-700 transition-colors">Åbn ↗</a>
+                    </div>
+                </div>
+
+                <!-- Barn-filter (vises automatisk når både Emma & Philip hentes) -->
+                <div id="intra-child-filters" class="hidden flex items-center gap-1.5 mb-2 overflow-x-auto shrink-0">
+                    <!-- Udfyldes af JS: Alle, Emma, Philip -->
+                </div>
+
+                <!-- 3 store faner til iPad-touch -->
+                <div class="grid grid-cols-3 gap-1.5 p-1 mb-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0">
+                    <button type="button" data-intra-tab="ugeplan" class="intra-tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition-all bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-2xs">
+                        Ugeplan
+                    </button>
+                    <button type="button" data-intra-tab="beskeder" class="intra-tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition-all text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
+                        Beskeder <span id="intra-msg-count" class="ml-0.5 text-[10px] opacity-80"></span>
+                    </button>
+                    <button type="button" data-intra-tab="opslagstavle" class="intra-tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition-all text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
+                        Opslag
+                    </button>
+                </div>
+
+                <!-- Indholdsliste for aktiv fane -->
+                <div id="intra-content" class="flex-1 overflow-y-auto custom-scroll space-y-2 pr-1">
+                    <div class="text-xs text-slate-400 p-4 text-center">Henter fra ForældreIntra...</div>
+                </div>
+            </div>
+
         </section>
 
     </main>
+
+    <!-- ==================== LÆSEMODAL TIL FORÆLDREINTRA ==================== -->
+    <div id="intra-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg p-5 sm:p-6 shadow-xl border border-slate-200 dark:border-slate-800 max-h-[85vh] flex flex-col">
+            <div class="flex items-start justify-between gap-3 mb-3 shrink-0">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span id="intra-modal-child" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full"></span>
+                        <span id="intra-modal-meta" class="text-xs font-semibold text-violet-600 dark:text-violet-400"></span>
+                    </div>
+                    <h3 id="intra-modal-title" class="text-lg font-bold leading-snug mt-1"></h3>
+                </div>
+                <button id="close-intra-modal" type="button" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+            <div id="intra-modal-body" class="flex-1 overflow-y-auto custom-scroll text-sm text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed pr-1"></div>
+            <div class="pt-4 mt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <a id="intra-modal-link" href="#" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-violet-600 dark:text-violet-400 hover:underline">Åbn i ForældreIntra ↗</a>
+                <button id="ok-intra-modal" type="button" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold text-sm hover:bg-slate-200 dark:hover:bg-slate-700">Luk</button>
+            </div>
+        </div>
+    </div>
 
     <!-- ==================== INDSTILLINGER MODAL ==================== -->
     <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
@@ -271,7 +336,7 @@
                 <div>
                     <label for="setting-gcal-url" class="block text-sm font-semibold mb-1">Google Kalender (Delings-, indlejrings- eller iCal-link)</label>
                     <input id="setting-gcal-url" type="url" placeholder="https://calendar.google.com/calendar/..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-blue-500">
-                    <p class="text-xs text-slate-500 mt-1">Viser automatisk 3 dage ad gangen. Tip: Indsæt evt. din hemmelige iCal-adresse (.ics) fra Google Kalender for ekstra rummelig 3-dages visning.</p>
+                    <p class="text-xs text-slate-500 mt-1">Viser automatisk 3 dage ad gangen.</p>
                 </div>
 
                 <!-- Navne på de to KampKlar hold -->
@@ -311,10 +376,11 @@
                     </select>
                 </div>
 
-                <!-- Status på database -->
-                <div class="pt-2 border-t border-slate-100 dark:border-slate-800">
+                <!-- Status på database & ForældreIntra -->
+                <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
                     <p class="text-[11px] font-medium text-slate-400 dark:text-slate-500">Databaseforbindelse:</p>
-                    <p id="setting-db-status" class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">Tjekker /api/dashboard...</p>
+                    <p id="setting-db-status" class="text-[11px] font-mono text-slate-500 dark:text-slate-400">Tjekker /api/dashboard...</p>
+                    <p class="text-[11px] text-slate-400 dark:text-slate-500 pt-1">ForældreIntra login (brugernavn/kode) gemmes sikkert i Netlifys <strong>Environment variables</strong>.</p>
                 </div>
 
                 <div class="pt-3 flex justify-end gap-2">
@@ -329,10 +395,11 @@
         </div>
     </div>
 
-    <!-- ==================== JAVASCRIPT (Netlify Database, Vejr, Google Kalender & KampKlar) ==================== -->
+    <!-- ==================== JAVASCRIPT (Netlify Database, Vejr, Google Kalender, KampKlar & ForældreIntra) ==================== -->
     <script>
         // ---------- 1. KONFIGURATION & TILSTAND ----------
         const API_URL = '/api/dashboard';
+        const INTRA_API_URL = '/api/foraeldreintra';
         const SYNC_INTERVAL_MS = 2000;
         const STORAGE_SETTINGS_KEY = 'familiedashboard_settings_v5';
         const STORAGE_SHOPPING_KEY = 'familiedashboard_shopping_v5';
@@ -352,6 +419,19 @@
         let gcalCachedEvents = null;
         let gcalIcsUrlChecked = '';
         let gcalIcsAvailable = false;
+
+        // Tilstand til ForældreIntra (understøtter flere børn, f.eks. Emma & Philip)
+        let activeIntraTab = 'ugeplan';
+        let activeIntraChild = 'ALL';
+        let intraData = {
+            configured: false,
+            children: [],
+            baseUrl: 'https://viborgrealskole.m.skoleintra.dk',
+            ugeplan: [],
+            beskeder: [],
+            opslagstavle: [],
+            error: ''
+        };
 
         // Byer og koordinater til Open-Meteo vejrudsigt
         const CITIES = {
@@ -451,6 +531,7 @@
 
             document.getElementById('col-left')?.classList.add('hidden');
             document.getElementById('col-middle')?.classList.add('hidden');
+            document.getElementById('foraeldreintra-card')?.classList.add('hidden');
 
             const main = document.getElementById('dashboard-main');
             if (main) {
@@ -543,7 +624,6 @@
                 document.getElementById('weather-rain').textContent = `${rainMax}%`;
                 document.getElementById('weather-icon').innerHTML = getWeatherSvg(currentMeta.icon, 'w-12 h-12');
 
-                // 4 faste tidspunkter hen over dagen
                 const slots = [8, 12, 16, 20];
                 const hourlyEl = document.getElementById('weather-hourly');
                 if (hourlyEl && data.hourly?.temperature_2m) {
@@ -626,7 +706,6 @@
                     embed.searchParams.set('ctz', 'Europe/Copenhagen');
                 }
 
-                // Brug Dagsorden-visning begrænset til de 3 valgte dage og skjul overflødig topbar for mere plads
                 embed.searchParams.set('mode', 'AGENDA');
                 embed.searchParams.set('hl', 'da');
                 if (datesParam) {
@@ -745,7 +824,6 @@
                 return;
             }
 
-            // Hvis brugeren har indsat en direkte .ics-adresse (f.eks. Google Kalenders hemmelige iCal-link)
             const isDirectIcs = /\.ics(\?|$)/i.test(rawUrl) || rawUrl.includes('/calendar/ical/');
             if (isDirectIcs) {
                 iframeContainer.classList.add('hidden');
@@ -773,7 +851,6 @@
                 return;
             }
 
-            // Standard: Google Kalender embed iframe begrænset til de 3 valgte dage
             const embedUrl = buildGoogleCalendarEmbedUrl(rawUrl, window3d.datesParam);
             if (embedUrl) {
                 listContainer.classList.add('hidden');
@@ -784,7 +861,7 @@
             }
         }
 
-        // ---------- 7. KAMPKLAR KALENDERE (DBU iCal + evt. Google Kalender fallback) ----------
+        // ---------- 7. KAMPKLAR KALENDERE ----------
         function normalizeIcsUrl(url) {
             return String(url || '').trim().replace(/^webcal:\/\//i, 'https://');
         }
@@ -842,9 +919,7 @@
                     if (text && text.includes('BEGIN:VCALENDAR')) {
                         return text;
                     }
-                } catch (_) {
-                    // Prøv næste proxy
-                }
+                } catch (_) {}
             }
 
             throw new Error('Kunne ikke hente kalenderdata fra serveren');
@@ -977,7 +1052,6 @@
                 return;
             }
 
-            // Hvis brugeren har indsat et Google Kalender link i stedet for direkte DBU iCal
             if (url.includes('calendar.google.com/calendar')) {
                 const embed = buildGoogleCalendarEmbedUrl(url);
                 listEl.innerHTML = `<iframe src="${escapeHtml(embed)}" class="w-full h-full min-h-[180px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white" frameborder="0"></iframe>`;
@@ -1014,13 +1088,217 @@
                 listEl.innerHTML = `
                     <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
                         <p class="font-semibold">Kunne ikke hente fra DBU lige nu.</p>
-                        <p class="text-[11px] opacity-90">Tryk på <strong>Opdater</strong> om lidt – eller tilføj linket i Google Kalender og indsæt Google-linket i indstillinger for 100% stabil visning.</p>
+                        <p class="text-[11px] opacity-90">Tryk på <strong>Opdater</strong> om lidt – eller tilføj linket i Google Kalender og indsæt Google-linket i indstillinger.</p>
                     </div>
                 `;
             }
         }
 
-        // ---------- 8. FÆLLES INDKØBSLISTE & NETLIFY DATABASE SYNK ----------
+        // ---------- 8. FORÆLDREINTRA (EMMA & PHILIP – UGEPLAN, BESKEDER & OPSLAG) ----------
+        function getChildBadgeClasses(childName) {
+            const lower = String(childName || '').toLowerCase();
+            if (lower.includes('&')) {
+                return 'bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300';
+            }
+            if (lower.includes('philip')) {
+                return 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300';
+            }
+            if (lower.includes('emma')) {
+                return 'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300';
+            }
+            return 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200';
+        }
+
+        function getFilteredIntraItems(tabName) {
+            const raw = Array.isArray(intraData[tabName]) ? intraData[tabName] : [];
+            if (activeIntraChild === 'ALL') return raw;
+            return raw.filter((item) => {
+                if (Array.isArray(item.children) && item.children.length > 0) {
+                    return item.children.includes(activeIntraChild);
+                }
+                return String(item.childName || '').toLowerCase().includes(activeIntraChild.toLowerCase());
+            });
+        }
+
+        function setActiveIntraTab(tab) {
+            activeIntraTab = tab;
+            document.querySelectorAll('.intra-tab-btn').forEach((btn) => {
+                const isActive = btn.getAttribute('data-intra-tab') === tab;
+                btn.className = 'intra-tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition-all ' + (
+                    isActive
+                        ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-2xs'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                );
+            });
+            renderForaeldreIntra();
+        }
+
+        function setActiveIntraChild(child) {
+            activeIntraChild = child;
+            renderForaeldreIntra();
+        }
+
+        function openIntraModal(item) {
+            const childEl = document.getElementById('intra-modal-child');
+            if (childEl) {
+                if (item.childName) {
+                    childEl.textContent = item.childName;
+                    childEl.className = `text-[11px] font-semibold px-2 py-0.5 rounded-full ${getChildBadgeClasses(item.childName)}`;
+                } else {
+                    childEl.className = 'hidden';
+                }
+            }
+            document.getElementById('intra-modal-meta').textContent = item.meta || '';
+            document.getElementById('intra-modal-title').textContent = item.title || 'ForældreIntra';
+            document.getElementById('intra-modal-body').textContent = item.text || 'Intet yderligere indhold.';
+            const linkEl = document.getElementById('intra-modal-link');
+            if (linkEl) {
+                linkEl.href = item.url || intraData.baseUrl || 'https://viborgrealskole.m.skoleintra.dk';
+            }
+            const modal = document.getElementById('intra-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeIntraModal() {
+            const modal = document.getElementById('intra-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function renderIntraChildFilters() {
+            const filterBar = document.getElementById('intra-child-filters');
+            if (!filterBar) return;
+
+            const children = Array.isArray(intraData.children) ? intraData.children : [];
+            if (children.length === 0) {
+                filterBar.classList.add('hidden');
+                return;
+            }
+
+            // Hvis det valgte barn ikke findes længere, nulstil til Alle
+            if (activeIntraChild !== 'ALL' && !children.includes(activeIntraChild)) {
+                activeIntraChild = 'ALL';
+            }
+
+            filterBar.classList.remove('hidden');
+            const options = children.length > 1 ? ['ALL', ...children] : children;
+
+            filterBar.innerHTML = options.map((opt) => {
+                const isAll = opt === 'ALL';
+                const label = isAll ? 'Alle børn' : opt;
+                const isSelected = activeIntraChild === opt || (children.length === 1 && opt === children[0]);
+                const activeCls = 'bg-violet-600 text-white shadow-2xs';
+                const idleCls = 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700';
+                return `
+                    <button
+                        type="button"
+                        data-intra-child="${escapeHtml(opt)}"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${isSelected ? activeCls : idleCls}"
+                    >
+                        ${escapeHtml(label)}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderForaeldreIntra() {
+            const container = document.getElementById('intra-content');
+            const msgCountEl = document.getElementById('intra-msg-count');
+            const openLink = document.getElementById('intra-open-link');
+            if (!container) return;
+
+            if (openLink && intraData.baseUrl) {
+                openLink.href = intraData.baseUrl;
+            }
+
+            renderIntraChildFilters();
+
+            if (msgCountEl) {
+                const count = getFilteredIntraItems('beskeder').length;
+                msgCountEl.textContent = count > 0 ? `(${count})` : '';
+            }
+
+            if (intraData.error) {
+                container.innerHTML = `
+                    <div class="p-3 rounded-xl bg-violet-50 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-900/50 text-xs text-violet-900 dark:text-violet-200 space-y-1.5">
+                        <p class="font-semibold">${escapeHtml(intraData.error)}</p>
+                        <p class="text-[11px] opacity-85">Tilføj <code>SKOLEINTRA_USERNAME</code> og <code>SKOLEINTRA_PASSWORD</code> i Netlify → Environment variables (se guiden).</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const items = getFilteredIntraItems(activeIntraTab);
+            if (items.length === 0) {
+                const emptyLabel = activeIntraTab === 'ugeplan'
+                    ? 'Ingen punkter fundet i ugeplanen.'
+                    : activeIntraTab === 'beskeder'
+                        ? 'Ingen nye beskeder fundet.'
+                        : 'Ingen opslag på opslagstavlen.';
+                container.innerHTML = `<div class="text-xs text-slate-400 dark:text-slate-500 p-4 text-center">${emptyLabel}</div>`;
+                return;
+            }
+
+            container.innerHTML = items.map((item, idx) => `
+                <button
+                    type="button"
+                    data-intra-idx="${idx}"
+                    class="w-full text-left p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-violet-50/70 dark:hover:bg-violet-950/30 border border-slate-100 dark:border-slate-800 transition-colors block"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            ${item.childName ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${getChildBadgeClasses(item.childName)}">${escapeHtml(item.childName)}</span>` : ''}
+                            <span class="text-[11px] font-semibold text-violet-600 dark:text-violet-400 truncate">${escapeHtml(item.meta || '')}</span>
+                        </div>
+                        ${item.unread ? '<span class="w-2 h-2 rounded-full bg-violet-600 shrink-0" title="Ulæst"></span>' : ''}
+                    </div>
+                    <div class="text-sm font-bold mt-0.5 leading-snug line-clamp-1">${escapeHtml(item.title || 'Uden titel')}</div>
+                    ${item.text ? `<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">${escapeHtml(item.text)}</div>` : ''}
+                </button>
+            `).join('');
+        }
+
+        async function fetchForaeldreIntra(forceRefresh = false) {
+            const container = document.getElementById('intra-content');
+            if (container && forceRefresh) {
+                container.innerHTML = `<div class="text-xs text-slate-400 p-4 text-center">Logger ind på ForældreIntra og henter for Emma & Philip...</div>`;
+            }
+
+            try {
+                const url = `${INTRA_API_URL}?_t=${Date.now()}${forceRefresh ? '&refresh=1' : ''}`;
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) {
+                    const errJson = await res.json().catch(() => null);
+                    throw new Error(errJson?.error || `HTTP ${res.status}`);
+                }
+                const data = await res.json();
+                const childrenList = Array.isArray(data.children)
+                    ? data.children
+                    : (data.childName ? [data.childName] : []);
+
+                intraData = {
+                    configured: true,
+                    children: childrenList,
+                    baseUrl: data.baseUrl || 'https://viborgrealskole.m.skoleintra.dk',
+                    ugeplan: Array.isArray(data.ugeplan) ? data.ugeplan : [],
+                    beskeder: Array.isArray(data.beskeder) ? data.beskeder : [],
+                    opslagstavle: Array.isArray(data.opslagstavle) ? data.opslagstavle : [],
+                    error: data.error || ''
+                };
+            } catch (err) {
+                intraData = {
+                    ...intraData,
+                    error: err.message.includes('HTTP 404')
+                        ? 'ForældreIntra er klar, så snart du deployer på Netlify.'
+                        : (err.message || 'Kunne ikke forbinde til ForældreIntra.')
+                };
+            }
+
+            renderForaeldreIntra();
+        }
+
+        // ---------- 9. FÆLLES INDKØBSLISTE & NETLIFY DATABASE SYNK ----------
         function renderShoppingList() {
             const listEl = document.getElementById('shopping-list');
             const countEl = document.getElementById('shopping-count');
@@ -1044,7 +1322,7 @@
 
             if (sorted.length === 0) {
                 listEl.innerHTML = `
-                    <li class="text-center text-sm text-slate-400 dark:text-slate-500 py-8">
+                    <li class="text-center text-sm text-slate-400 dark:text-slate-500 py-6">
                         Indkøbslisten er tom – skriv en vare ovenfor!
                     </li>
                 `;
@@ -1052,7 +1330,7 @@
             }
 
             listEl.innerHTML = sorted.map((item) => `
-                <li class="flex items-center justify-between gap-2 p-2.5 rounded-xl border transition-colors ${
+                <li class="flex items-center justify-between gap-2 p-2 rounded-xl border transition-colors ${
                     item.checked
                         ? 'bg-slate-50/70 dark:bg-slate-800/30 border-slate-100 dark:border-slate-800/60'
                         : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200/70 dark:border-slate-700/60'
@@ -1060,16 +1338,16 @@
                     <button
                         type="button"
                         data-toggle-id="${escapeHtml(item.id)}"
-                        class="flex items-center gap-3 flex-1 min-w-0 text-left py-0.5"
+                        class="flex items-center gap-2.5 flex-1 min-w-0 text-left py-0.5"
                     >
-                        <span class="w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-colors ${
+                        <span class="w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${
                             item.checked
                                 ? 'bg-indigo-600 border-indigo-600 text-white'
                                 : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
                         }">
-                            ${item.checked ? '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
+                            ${item.checked ? '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
                         </span>
-                        <span class="text-base truncate ${item.checked ? 'line-through text-slate-400 dark:text-slate-500' : 'font-medium text-slate-800 dark:text-slate-100'}">
+                        <span class="text-sm sm:text-base truncate ${item.checked ? 'line-through text-slate-400 dark:text-slate-500' : 'font-medium text-slate-800 dark:text-slate-100'}">
                             ${escapeHtml(item.text)}
                         </span>
                     </button>
@@ -1077,7 +1355,7 @@
                         type="button"
                         data-delete-id="${escapeHtml(item.id)}"
                         aria-label="Slet vare"
-                        class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shrink-0"
+                        class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shrink-0"
                     >
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
@@ -1101,7 +1379,6 @@
 
         async function fetchFromNetlifyDb(silent = false) {
             if (isFetchingDb) return;
-            // Undgå at overskrive brugerens helt friske tryk mens en POST-forespørgsel kører
             if (pendingMutations > 0 || (Date.now() - lastMutationFinishedAt < 1200)) return;
 
             isFetchingDb = true;
@@ -1243,7 +1520,7 @@
             }
         }
 
-        // ---------- 9. TEMA & INDSTILLINGER ----------
+        // ---------- 10. TEMA & INDSTILLINGER ----------
         function initTheme() {
             const saved = localStorage.getItem(STORAGE_THEME_KEY);
             if (saved === 'dark') {
@@ -1303,7 +1580,7 @@
             await postToNetlifyDb({ action: 'save_settings', settings: state.settings });
         }
 
-        // ---------- 10. OPSTART & EVENT LISTENERS ----------
+        // ---------- 11. OPSTART & EVENT LISTENERS ----------
         function init() {
             initTheme();
             loadLocalState();
@@ -1319,12 +1596,14 @@
                 renderGoogleCalendar(true);
                 loadKampKlarCard(1);
                 loadKampKlarCard(2);
+                fetchForaeldreIntra(false);
 
-                // Opdater vejr og KampKlar automatisk hver 30. minut
+                // Opdater vejr, KampKlar og ForældreIntra automatisk hver 30. minut
                 setInterval(() => {
                     fetchWeather();
                     loadKampKlarCard(1);
                     loadKampKlarCard(2);
+                    fetchForaeldreIntra(false);
                     if (gcalDayOffset === 0) renderGoogleCalendar(true);
                 }, 30 * 60 * 1000);
             }
@@ -1364,6 +1643,30 @@
             });
 
             document.getElementById('clear-checked-btn')?.addEventListener('click', clearCheckedItems);
+
+            // ForældreIntra events
+            document.querySelectorAll('.intra-tab-btn').forEach((btn) => {
+                btn.addEventListener('click', () => setActiveIntraTab(btn.getAttribute('data-intra-tab')));
+            });
+            document.getElementById('intra-child-filters')?.addEventListener('click', (e) => {
+                const childBtn = e.target.closest('[data-intra-child]');
+                if (childBtn) {
+                    setActiveIntraChild(childBtn.getAttribute('data-intra-child'));
+                }
+            });
+            document.getElementById('refresh-intra')?.addEventListener('click', () => fetchForaeldreIntra(true));
+            document.getElementById('intra-content')?.addEventListener('click', (e) => {
+                const cardBtn = e.target.closest('[data-intra-idx]');
+                if (!cardBtn) return;
+                const idx = Number(cardBtn.getAttribute('data-intra-idx'));
+                const list = getFilteredIntraItems(activeIntraTab);
+                if (list[idx]) openIntraModal(list[idx]);
+            });
+            document.getElementById('close-intra-modal')?.addEventListener('click', closeIntraModal);
+            document.getElementById('ok-intra-modal')?.addEventListener('click', closeIntraModal);
+            document.getElementById('intra-modal')?.addEventListener('click', (e) => {
+                if (e.target.id === 'intra-modal') closeIntraModal();
+            });
 
             // Knapper i topbar, vejr, kalender & indstillinger
             document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
