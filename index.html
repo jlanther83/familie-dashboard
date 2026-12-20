@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- Gør siden klar som fuldskærms web-app på iPad og iPhone -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Familiedashboard">
+    <title>Familiedashboard</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter for høj læsbarhed på afstand -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        /* Grundlæggende tilpasninger til iPad-visning og blød scroll i lister */
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Diskrete scrollbars inde i kortene */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background-color: rgba(148, 163, 184, 0.4);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors duration-200 min-h-screen lg:h-screen lg:overflow-hidden flex flex-col">
+
+    <!-- ==================== TOPBAR (Ur, Dato, Tema & Indstillinger) ==================== -->
+    <header class="w-full px-4 sm:px-6 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-3 sm:gap-4">
+            <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+                </svg>
+            </div>
+            <div>
+                <h1 id="header-title" class="text-lg sm:text-xl font-bold tracking-tight leading-tight">Familiedashboard</h1>
+                <p id="current-date" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 capitalize font-medium">Indlæser dato...</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-4">
+            <!-- Live ur -->
+            <div id="current-time" class="text-2xl sm:text-3xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white mr-1 sm:mr-2">
+                00:00
+            </div>
+
+            <!-- Skift mellem lys/mørk tilstand -->
+            <button id="theme-toggle" type="button" aria-label="Skift tema" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+                <svg id="sun-icon" class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+                </svg>
+                <svg id="moon-icon" class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+                </svg>
+            </button>
+
+            <!-- Indstillinger-knap -->
+            <button id="open-settings" type="button" aria-label="Indstillinger" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- ==================== HOVEDINDHOLD (Tilpasset 9,7" iPad 4:3 i bredformat) ==================== -->
+    <main id="dashboard-main" class="flex-1 p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 min-h-0">
+
+        <!-- VENSTRE KOLONNE (4/12): Dagens Vejr + Min Google Kalender -->
+        <section id="col-left" class="md:col-span-4 flex flex-col gap-3 sm:gap-4 min-h-0">
+
+            <!-- KORT 1: Dagens Vejr -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm shrink-0">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Dagens vejr</span>
+                        <span id="weather-city-label" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">Viborg</span>
+                    </div>
+                    <button id="refresh-weather" type="button" class="text-xs text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors p-1" title="Opdater vejr">
+                        Opdater
+                    </button>
+                </div>
+
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div id="weather-icon" class="w-12 h-12 flex items-center justify-center text-amber-500">
+                            <!-- Indsættes via JS -->
+                        </div>
+                        <div>
+                            <div class="flex items-baseline gap-2">
+                                <span id="weather-temp" class="text-3xl font-bold tracking-tight">--°</span>
+                                <span id="weather-minmax" class="text-xs font-medium text-slate-500 dark:text-slate-400">H: --° / L: --°</span>
+                            </div>
+                            <p id="weather-desc" class="text-sm font-medium text-slate-600 dark:text-slate-300">Henter vejrdata...</p>
+                        </div>
+                    </div>
+
+                    <div class="text-right text-xs text-slate-500 dark:text-slate-400 space-y-1">
+                        <div>Vind: <span id="weather-wind" class="font-semibold text-slate-700 dark:text-slate-200">-- m/s</span></div>
+                        <div>Nedbør: <span id="weather-rain" class="font-semibold text-slate-700 dark:text-slate-200">--%</span></div>
+                    </div>
+                </div>
+
+                <!-- Simpel 4-punkts dagsoversigt -->
+                <div id="weather-hourly" class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-4 gap-2 text-center">
+                    <!-- Udfyldes af JS -->
+                </div>
+            </div>
+
+            <!-- KORT 2: Min Google Kalender -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[260px] lg:min-h-0">
+                <div class="flex items-center justify-between mb-3 shrink-0">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
+                        <h2 class="text-base font-bold">Google Kalender</h2>
+                    </div>
+                    <span id="gcal-mode-badge" class="text-xs font-medium text-slate-400">Kommende</span>
+                </div>
+
+                <!-- Standard listevisning (hvis intet link er angivet) -->
+                <div id="gcal-list-container" class="flex-1 overflow-y-auto custom-scroll space-y-2.5 pr-1">
+                    <!-- Udfyldes af JS -->
+                </div>
+
+                <!-- Iframe-container til rigtig Google Kalender -->
+                <div id="gcal-iframe-container" class="hidden flex-1 w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
+                    <iframe id="gcal-iframe" src="" class="w-full h-full border-0" frameborder="0" scrolling="no"></iframe>
+                </div>
+            </div>
+        </section>
+
+        <!-- MIDTERSTE KOLONNE (4/12): Begge KampKlar Kalendere -->
+        <section id="col-middle" class="md:col-span-4 flex flex-col gap-3 sm:gap-4 min-h-0">
+
+            <!-- KORT 3: KampKlar 1 -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[220px] lg:min-h-0">
+                <div class="flex items-center justify-between mb-3 shrink-0">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                        <h2 id="kk1-title" class="text-base font-bold truncate">KampKlar – Philip</h2>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button id="refresh-kk1" type="button" class="text-xs text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors p-1" title="Opdater KampKlar 1">Opdater</button>
+                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">DBU</span>
+                    </div>
+                </div>
+                <div id="kk1-list" class="flex-1 overflow-y-auto custom-scroll space-y-2.5 pr-1">
+                    <!-- Udfyldes af JS -->
+                </div>
+            </div>
+
+            <!-- KORT 4: KampKlar 2 -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[220px] lg:min-h-0">
+                <div class="flex items-center justify-between mb-3 shrink-0">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full bg-orange-500 shrink-0"></span>
+                        <h2 id="kk2-title" class="text-base font-bold truncate">KampKlar – Emma</h2>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button id="refresh-kk2" type="button" class="text-xs text-slate-400 hover:text-orange-600 dark:hover:text-orange-400 transition-colors p-1" title="Opdater KampKlar 2">Opdater</button>
+                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-orange-50 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300">DBU</span>
+                    </div>
+                </div>
+                <div id="kk2-list" class="flex-1 overflow-y-auto custom-scroll space-y-2.5 pr-1">
+                    <!-- Udfyldes af JS -->
+                </div>
+            </div>
+        </section>
+
+        <!-- HØJRE KOLONNE (4/12): Fælles Indkøbsliste (vises øverst på iPhone/mobil) -->
+        <section id="col-shopping" class="order-first md:order-none md:col-span-4 flex flex-col min-h-0">
+            <div id="shopping-card" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[340px] lg:min-h-0">
+                <!-- Overskrift -->
+                <div class="flex items-center justify-between gap-2 mb-3 shrink-0">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0"></span>
+                        <h2 class="text-base font-bold truncate">Fælles indkøbsliste</h2>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span id="sync-badge" class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                            <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                            <span id="sync-text">Forbinder...</span>
+                        </span>
+                        <span id="shopping-count" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">0 mangler</span>
+                    </div>
+                </div>
+
+                <!-- Simpelt inputfelt til at tilføje varer -->
+                <form id="shopping-form" class="flex gap-2 mb-3 shrink-0">
+                    <input
+                        id="shopping-input"
+                        type="text"
+                        placeholder="Skriv en vare..."
+                        autocomplete="off"
+                        class="flex-1 min-w-0 px-3.5 py-2.5 text-base rounded-xl bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
+                    >
+                    <button
+                        type="submit"
+                        class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-semibold text-base transition-all shrink-0 shadow-sm"
+                    >
+                        Tilføj
+                    </button>
+                </form>
+
+                <!-- Selve indkøbslisten (synkroniseres live) -->
+                <ul id="shopping-list" class="flex-1 overflow-y-auto custom-scroll space-y-2 pr-1">
+                    <!-- Udfyldes af JS -->
+                </ul>
+
+                <!-- Bundlinje med status og ryd-knap -->
+                <div class="pt-3 mt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                    <span id="sync-footer-note" class="text-xs text-slate-400 dark:text-slate-500">Opdaterer live på alle enheder</span>
+                    <button
+                        id="clear-checked-btn"
+                        type="button"
+                        class="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-700 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-40"
+                    >
+                        Ryd købte
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ==================== INDSTILLINGER MODAL ==================== -->
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg p-5 sm:p-6 shadow-xl border border-slate-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold">Indstillinger</h3>
+                <button id="close-settings" type="button" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <form id="settings-form" class="space-y-4">
+                <!-- Google Kalender embed URL -->
+                <div>
+                    <label for="setting-gcal-url" class="block text-sm font-semibold mb-1">Google Kalender (Delings- eller indlejringslink)</label>
+                    <input id="setting-gcal-url" type="url" placeholder="https://calendar.google.com/calendar/..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-blue-500">
+                    <p class="text-xs text-slate-500 mt-1">Lad feltet stå tomt for at vise en enkel standard-liste.</p>
+                </div>
+
+                <!-- Navne på de to KampKlar hold -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="setting-kk1-name" class="block text-sm font-semibold mb-1">KampKlar 1 – Navn</label>
+                        <input id="setting-kk1-name" type="text" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label for="setting-kk2-name" class="block text-sm font-semibold mb-1">KampKlar 2 – Navn</label>
+                        <input id="setting-kk2-name" type="text" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-orange-500">
+                    </div>
+                </div>
+
+                <!-- iCal links til de to KampKlar hold -->
+                <div>
+                    <label for="setting-kk1-url" class="block text-sm font-semibold mb-1">KampKlar 1 – iCal eller Google Kalender link</label>
+                    <input id="setting-kk1-url" type="text" placeholder="webcal:// eller http://ical.dbu.dk/TeamActivities.ashx?..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label for="setting-kk2-url" class="block text-sm font-semibold mb-1">KampKlar 2 – iCal eller Google Kalender link</label>
+                    <input id="setting-kk2-url" type="text" placeholder="webcal:// eller http://ical.dbu.dk/TeamActivities.ashx?..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:border-orange-500">
+                </div>
+
+                <!-- By til vejrudsigt -->
+                <div>
+                    <label for="setting-city" class="block text-sm font-semibold mb-1">By til vejrudsigt</label>
+                    <select id="setting-city" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-blue-500">
+                        <option value="Viborg">Viborg</option>
+                        <option value="Aarhus">Aarhus</option>
+                        <option value="Aalborg">Aalborg</option>
+                        <option value="Odense">Odense</option>
+                        <option value="København">København</option>
+                        <option value="Esbjerg">Esbjerg</option>
+                        <option value="Herning">Herning</option>
+                        <option value="Randers">Randers</option>
+                    </select>
+                </div>
+
+                <!-- Enheds-ID til synkronisering -->
+                <div class="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <p class="text-[11px] font-medium text-slate-400 dark:text-slate-500">Enheds-ID (live synkronisering):</p>
+                    <p id="setting-user-id" class="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all mt-0.5">Lokal tilstand</p>
+                </div>
+
+                <div class="pt-3 flex justify-end gap-2">
+                    <button id="cancel-settings" type="button" class="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold text-sm hover:bg-slate-200 dark:hover:bg-slate-700">
+                        Annuller
+                    </button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm">
+                        Gem ændringer
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== JAVASCRIPT (Live synk, Vejr, Google Kalender & KampKlar) ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ---------- 1. KONFIGURATION & TILSTAND ----------
+        // =========================================================================
+        // NETLIFY / EGEN HOSTING: Indsæt din egen firebaseConfig herunder
+        // (fra Firebase Console -> Project Settings -> Your apps -> Web-app).
+        // Når felterne er udfyldt, synkroniserer iPad og iPhones live på Netlify.
+        // =========================================================================
+        const MY_FIREBASE_CONFIG = {
+            apiKey: "",
+            authDomain: "",
+            projectId: "",
+            storageBucket: "",
+            messagingSenderId: "",
+            appId: ""
+        };
+
+        const hasCustomFirebase = Boolean(MY_FIREBASE_CONFIG.apiKey && MY_FIREBASE_CONFIG.projectId);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'familiedashboard-home';
+        const firebaseConfig = typeof __firebase_config !== 'undefined'
+            ? JSON.parse(__firebase_config)
+            : (hasCustomFirebase ? MY_FIREBASE_CONFIG : null);
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // Tjek om siden er åbnet som ren Indkøbsliste-app (?app=indkoeb)
+        const isShoppingAppMode = new URLSearchParams(window.location.search).get('app') === 'indkoeb';
+
+        let auth = null;
+        let db = null;
+        let currentUser = null;
+        let isLiveSyncActive = false;
+
+        const STORAGE_SETTINGS_KEY = 'familiedashboard_settings_v4';
+        const STORAGE_SHOPPING_KEY = 'familiedashboard_shopping_v4';
+
+        const CITIES = {
+            'Viborg': { lat: 56.4532, lon: 9.4020 },
+            'Aarhus': { lat: 56.1629, lon: 10.2039 },
+            'Aalborg': { lat: 57.0488, lon: 9.9217 },
+            'Odense': { lat: 55.4038, lon: 10.4024 },
+            'København': { lat: 55.6761, lon: 12.5683 },
+            'Esbjerg': { lat: 55.4765, lon: 8.4594 },
+            'Herning': { lat: 56.1393, lon: 8.9738 },
+            'Randers': { lat: 56.4607, lon: 10.0364 }
+        };
+
+        const DEFAULT_SETTINGS = {
+            city: 'Viborg',
+            gcalUrl: 'https://calendar.google.com/calendar/u/0?cid=amxhbnRoZXI4M0BnbWFpbC5jb20',
+            kk1Name: 'KampKlar – Philip',
+            kk1Url: 'webcal://ical.dbu.dk/TeamActivities.ashx?userkey=bc9ce4f3-7d32-47a7-8ee6-922826f3bb42&clubkey=ba8b2c12-86f6-46cf-a17f-ca2fad1c4dd2&teamid=42&siteid=1',
+            kk2Name: 'KampKlar – Emma',
+            kk2Url: 'webcal://ical.dbu.dk/TeamActivities.ashx?userkey=bc9ce4f3-7d32-47a7-8ee6-922826f3bb42&clubkey=b1586c88-4157-4e02-bef5-d472137e6ce8&teamid=32&siteid=1'
+        };
+
+        const DEFAULT_SHOPPING_ITEMS = [
+            { id: 'local-1', text: 'Mælk (2 liter)', checked: false, createdAt: 1 },
+            { id: 'local-2', text: 'Rugbrød & havregryn', checked: false, createdAt: 2 },
+            { id: 'local-3', text: 'Æbler og bananer', checked: false, createdAt: 3 }
+        ];
+
+        const state = {
+            settings: { ...DEFAULT_SETTINGS },
+            shoppingItems: [],
+            googleEvents: [
+                { time: 'I dag 16:00', title: 'Hente børn & indkøb', location: 'Føtex' },
+                { time: 'I morgen 08:30', title: 'Tandlæge', location: 'Viborg Tandpleje' }
+            ]
+        };
+
+        // ---------- 2. HJÆLPEFUNKTIONER ----------
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function setSyncBadge(mode, label) {
+            const dot = document.getElementById('sync-dot');
+            const text = document.getElementById('sync-text');
+            const footerNote = document.getElementById('sync-footer-note');
+            if (!dot || !text) return;
+
+            dot.className = 'w-2 h-2 rounded-full';
+            if (mode === 'live') {
+                dot.classList.add('bg-emerald-500');
+                text.textContent = label || 'Live';
+                if (footerNote) footerNote.textContent = 'Opdaterer live på alle enheder';
+            } else if (mode === 'local') {
+                dot.classList.add('bg-slate-400');
+                text.textContent = label || 'Lokal';
+                if (footerNote) footerNote.textContent = 'Gemmes lokalt på denne enhed';
+            } else {
+                dot.classList.add('bg-amber-400');
+                text.textContent = label || 'Forbinder...';
+            }
+        }
+
+        function loadLocalSettings() {
+            try {
+                const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    state.settings = { ...DEFAULT_SETTINGS, ...parsed };
+                }
+            } catch (err) {
+                console.warn('Kunne ikke indlæse lokale indstillinger:', err);
+            }
+
+            try {
+                const rawItems = localStorage.getItem(STORAGE_SHOPPING_KEY);
+                if (rawItems) {
+                    const parsedItems = JSON.parse(rawItems);
+                    if (Array.isArray(parsedItems)) {
+                        state.shoppingItems = parsedItems;
+                    }
+                } else {
+                    state.shoppingItems = [...DEFAULT_SHOPPING_ITEMS];
+                }
+            } catch (err) {
+                state.shoppingItems = [...DEFAULT_SHOPPING_ITEMS];
+            }
+
+            applySettingsToHeader();
+            renderShoppingList();
+        }
+
+        function saveLocalSettings() {
+            try {
+                localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(state.settings));
+            } catch (err) {
+                console.warn('Kunne ikke gemme indstillinger lokalt:', err);
+            }
+        }
+
+        function saveLocalShoppingItems() {
+            try {
+                localStorage.setItem(STORAGE_SHOPPING_KEY, JSON.stringify(state.shoppingItems));
+            } catch (err) {
+                console.warn('Kunne ikke gemme indkøbsliste lokalt:', err);
+            }
+        }
+
+        function applySettingsToHeader() {
+            const kk1Title = document.getElementById('kk1-title');
+            const kk2Title = document.getElementById('kk2-title');
+            const cityLabel = document.getElementById('weather-city-label');
+            if (kk1Title) kk1Title.textContent = state.settings.kk1Name || 'KampKlar – Philip';
+            if (kk2Title) kk2Title.textContent = state.settings.kk2Name || 'KampKlar – Emma';
+            if (cityLabel) cityLabel.textContent = state.settings.city || 'Viborg';
+        }
+
+        // ---------- 3. LIVE SYNKRONISERING (FIREBASE FIRESTORE) ----------
+        async function initLiveSync() {
+            if (!firebaseConfig) {
+                isLiveSyncActive = false;
+                setSyncBadge('local', 'Lokal');
+                return;
+            }
+
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (initialAuthToken) {
+                    const cred = await signInWithCustomToken(auth, initialAuthToken);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                isLiveSyncActive = true;
+                setSyncBadge('live', 'Live');
+
+                const uidEl = document.getElementById('setting-user-id');
+                if (uidEl && currentUser) {
+                    uidEl.textContent = currentUser.uid;
+                }
+
+                // Lyt på fælles indkøbsliste i realtid
+                const shoppingCol = collection(db, 'artifacts', appId, 'public', 'data', 'shopping_items');
+                onSnapshot(shoppingCol, (snapshot) => {
+                    const items = [];
+                    snapshot.forEach((docSnap) => {
+                        const data = docSnap.data();
+                        items.push({
+                            id: docSnap.id,
+                            text: data.text || '',
+                            checked: Boolean(data.checked),
+                            createdAt: data.createdAt || 0
+                        });
+                    });
+                    state.shoppingItems = items;
+                    saveLocalShoppingItems();
+                    renderShoppingList();
+                }, (err) => {
+                    console.error('Fejl ved live indkøbsliste:', err);
+                    setSyncBadge('local', 'Lokal');
+                    isLiveSyncActive = false;
+                });
+
+                // Lyt på fælles dashboard-indstillinger
+                const settingsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'main');
+                onSnapshot(settingsDocRef, (docSnap) => {
+                    if (docSnap.exists()) {
+                        const remote = docSnap.data();
+                        const prevCity = state.settings.city;
+                        const prevGcal = state.settings.gcalUrl;
+                        const prevKk1 = state.settings.kk1Url;
+                        const prevKk2 = state.settings.kk2Url;
+
+                        state.settings = { ...DEFAULT_SETTINGS, ...remote };
+                        saveLocalSettings();
+                        applySettingsToHeader();
+
+                        if (!isShoppingAppMode) {
+                            if (prevCity !== state.settings.city) fetchWeather();
+                            if (prevGcal !== state.settings.gcalUrl) renderGoogleCalendar();
+                            if (prevKk1 !== state.settings.kk1Url) loadKampKlarCard(1);
+                            if (prevKk2 !== state.settings.kk2Url) loadKampKlarCard(2);
+                        }
+                    }
+                }, (err) => {
+                    console.warn('Kunne ikke lytte på fælles indstillinger:', err);
+                });
+            } catch (err) {
+                console.warn('Firebase ikke tilgængelig, skifter til lokal lagring:', err);
+                isLiveSyncActive = false;
+                setSyncBadge('local', 'Lokal');
+            }
+        }
+
+        // ---------- 4. LIVE UR & DATO ----------
+        function updateClock() {
+            const now = new Date();
+            const timeEl = document.getElementById('current-time');
+            const dateEl = document.getElementById('current-date');
+
+            if (timeEl) {
+                timeEl.textContent = now.toLocaleTimeString('da-DK', {
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+            }
+            if (dateEl) {
+                dateEl.textContent = now.toLocaleDateString('da-DK', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long'
+                });
+            }
+        }
+
+        // ---------- 5. DAGENS VEJR (OPEN-METEO) ----------
+        function getWeatherMeta(code) {
+            if (code === 0) return { label: 'Klart vejr', icon: 'sun' };
+            if (code === 1 || code === 2) return { label: 'Let skyet', icon: 'partly' };
+            if (code === 3) return { label: 'Overskyet', icon: 'cloud' };
+            if (code === 45 || code === 48) return { label: 'Tåge', icon: 'cloud' };
+            if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return { label: 'Regn', icon: 'rain' };
+            if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return { label: 'Sne', icon: 'snow' };
+            if (code >= 95) return { label: 'Tordenvejr', icon: 'rain' };
+            return { label: 'Skiftende vejr', icon: 'partly' };
+        }
+
+        function getWeatherSvg(type, sizeClass = 'w-11 h-11') {
+            if (type === 'sun') {
+                return `<svg class="${sizeClass} text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>`;
+            }
+            if (type === 'rain') {
+                return `<svg class="${sizeClass} text-blue-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 15a4 4 0 01-.88-7.9A5.5 5.5 0 0117.5 8a3.5 3.5 0 01.5 6.96"/><path stroke-linecap="round" d="M8 19l-1 2m5-2l-1 2m5-2l-1 2"/></svg>`;
+            }
+            if (type === 'snow') {
+                return `<svg class="${sizeClass} text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 15a4 4 0 01-.88-7.9A5.5 5.5 0 0117.5 8a3.5 3.5 0 01.5 6.96"/><circle cx="9" cy="19" r="1" fill="currentColor"/><circle cx="13" cy="20" r="1" fill="currentColor"/><circle cx="16" cy="18.5" r="1" fill="currentColor"/></svg>`;
+            }
+            if (type === 'cloud') {
+                return `<svg class="${sizeClass} text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 17h10a4 4 0 00.5-7.97A5.5 5.5 0 006.35 8.1 4 4 0 007 17z"/></svg>`;
+            }
+            return `<svg class="${sizeClass} text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1.5M5.6 5.6l1.06 1.06M18.4 5.6l-1.06 1.06M4 12h1.5"/><path stroke-linecap="round" stroke-linejoin="round" class="text-slate-400" d="M8 18h9a3.5 3.5 0 00.4-6.98A4.5 4.5 0 008.6 9.8 3.5 3.5 0 008 18z"/></svg>`;
+        }
+
+        async function fetchWeather() {
+            const cityName = state.settings.city || 'Viborg';
+            const coords = CITIES[cityName] || CITIES['Viborg'];
+            const cityLabel = document.getElementById('weather-city-label');
+            if (cityLabel) cityLabel.textContent = cityName;
+
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&wind_speed_unit=ms&timezone=Europe%2FCopenhagen&forecast_days=1`;
+
+            try {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('Vejrfejl');
+                const data = await res.json();
+
+                const currentTemp = Math.round(data.current.temperature_2m);
+                const wind = Math.round(data.current.wind_speed_10m);
+                const meta = getWeatherMeta(data.current.weather_code);
+                const maxT = Math.round(data.daily.temperature_2m_max[0]);
+                const minT = Math.round(data.daily.temperature_2m_min[0]);
+                const rainMax = data.daily.precipitation_probability_max[0] ?? 0;
+
+                document.getElementById('weather-temp').textContent = `${currentTemp}°`;
+                document.getElementById('weather-minmax').textContent = `H: ${maxT}° / L: ${minT}°`;
+                document.getElementById('weather-desc').textContent = meta.label;
+                document.getElementById('weather-wind').textContent = `${wind} m/s`;
+                document.getElementById('weather-rain').textContent = `${rainMax}%`;
+                document.getElementById('weather-icon').innerHTML = getWeatherSvg(meta.icon, 'w-12 h-12');
+
+                // 4 tidspunkter hen over dagen
+                const slots = [8, 12, 16, 20];
+                const hourlyEl = document.getElementById('weather-hourly');
+                hourlyEl.innerHTML = slots.map((hour) => {
+                    const temp = data.hourly.temperature_2m[hour] !== undefined
+                        ? `${Math.round(data.hourly.temperature_2m[hour])}°`
+                        : '--°';
+                    const hMeta = getWeatherMeta(data.hourly.weather_code[hour] ?? 0);
+                    return `
+                        <div class="flex flex-col items-center bg-slate-50 dark:bg-slate-800/60 rounded-xl py-2 px-1">
+                            <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">kl. ${String(hour).padStart(2, '0')}</span>
+                            <div class="my-1">${getWeatherSvg(hMeta.icon, 'w-5 h-5')}</div>
+                            <span class="text-xs font-bold">${temp}</span>
+                        </div>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.warn('Kunne ikke hente vejr:', err);
+                document.getElementById('weather-desc').textContent = 'Kunne ikke hente vejrdata';
+            }
+        }
+
+        // ---------- 6. GOOGLE KALENDER ----------
+        function buildGoogleCalendarEmbedUrl(rawUrl) {
+            if (!rawUrl || !rawUrl.trim()) return '';
+            const trimmed = rawUrl.trim();
+
+            try {
+                const parsed = new URL(trimmed);
+
+                // Hvis det allerede er et embed-link
+                if (parsed.pathname.includes('/calendar/embed')) {
+                    if (!parsed.searchParams.has('mode')) parsed.searchParams.set('mode', 'AGENDA');
+                    if (!parsed.searchParams.has('hl')) parsed.searchParams.set('hl', 'da');
+                    parsed.searchParams.set('showTitle', '0');
+                    parsed.searchParams.set('showPrint', '0');
+                    parsed.searchParams.set('showTabs', '0');
+                    parsed.searchParams.set('showCalendars', '0');
+                    parsed.searchParams.set('showTz', '0');
+                    return parsed.toString();
+                }
+
+                // Hvis det er et delingslink med ?cid=...
+                const cid = parsed.searchParams.get('cid');
+                if (cid) {
+                    let calId = cid;
+                    try {
+                        const decoded = atob(cid.replace(/-/g, '+').replace(/_/g, '/'));
+                        if (decoded.includes('@')) calId = decoded;
+                    } catch (_) {
+                        // Brug rå cid hvis den ikke er base64
+                    }
+                    const embed = new URL('https://calendar.google.com/calendar/embed');
+                    embed.searchParams.set('src', calId);
+                    embed.searchParams.set('ctz', 'Europe/Copenhagen');
+                    embed.searchParams.set('mode', 'AGENDA');
+                    embed.searchParams.set('hl', 'da');
+                    embed.searchParams.set('showTitle', '0');
+                    embed.searchParams.set('showNav', '1');
+                    embed.searchParams.set('showDate', '1');
+                    embed.searchParams.set('showPrint', '0');
+                    embed.searchParams.set('showTabs', '0');
+                    embed.searchParams.set('showCalendars', '0');
+                    embed.searchParams.set('showTz', '0');
+                    return embed.toString();
+                }
+
+                return trimmed;
+            } catch (_) {
+                return '';
+            }
+        }
+
+        function renderGoogleCalendar() {
+            const listContainer = document.getElementById('gcal-list-container');
+            const iframeContainer = document.getElementById('gcal-iframe-container');
+            const iframe = document.getElementById('gcal-iframe');
+            const badge = document.getElementById('gcal-mode-badge');
+
+            const embedUrl = buildGoogleCalendarEmbedUrl(state.settings.gcalUrl);
+
+            if (embedUrl) {
+                listContainer.classList.add('hidden');
+                iframeContainer.classList.remove('hidden');
+                if (iframe.src !== embedUrl) {
+                    iframe.src = embedUrl;
+                }
+                if (badge) badge.textContent = 'Dagsorden';
+            } else {
+                iframeContainer.classList.add('hidden');
+                listContainer.classList.remove('hidden');
+                if (badge) badge.textContent = 'Kommende';
+
+                listContainer.innerHTML = state.googleEvents.map((ev) => `
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+                        <div class="text-xs font-semibold text-blue-600 dark:text-blue-400">${escapeHtml(ev.time)}</div>
+                        <div class="text-sm font-bold mt-0.5">${escapeHtml(ev.title)}</div>
+                        ${ev.location ? `<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(ev.location)}</div>` : ''}
+                    </div>
+                `).join('');
+            }
+        }
+
+        // ---------- 7. KAMPKLAR (DBU iCal + Google Kalender backup) ----------
+        function normalizeIcalUrl(rawUrl) {
+            if (!rawUrl) return '';
+            return rawUrl.trim().replace(/^webcal:\/\//i, 'https://');
+        }
+
+        function decodeBase64Utf8(b64) {
+            const binary = atob(b64);
+            const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+            return new TextDecoder('utf-8').decode(bytes);
+        }
+
+        async function fetchWithTimeout(url, timeoutMs = 8000) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                const res = await fetch(url, { signal: controller.signal });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return await res.text();
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        async function fetchIcsThroughProxy(rawUrl) {
+            const httpsUrl = normalizeIcalUrl(rawUrl);
+            const httpUrl = httpsUrl.replace(/^https:\/\//i, 'http://');
+
+            const candidates = [
+                `https://api.allorigins.win/raw?url=${encodeURIComponent(httpsUrl)}`,
+                `https://api.allorigins.win/raw?url=${encodeURIComponent(httpUrl)}`,
+                `https://corsproxy.io/?${encodeURIComponent(httpsUrl)}`,
+                `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(httpUrl)}`
+            ];
+
+            for (const proxyUrl of candidates) {
+                try {
+                    let text = await fetchWithTimeout(proxyUrl, 7500);
+                    if (!text) continue;
+
+                    // Nogle proxies returnerer data:text/calendar;base64,...
+                    if (text.startsWith('data:') && text.includes('base64,')) {
+                        const b64Part = text.split('base64,')[1];
+                        text = decodeBase64Utf8(b64Part);
+                    }
+
+                    if (text.includes('BEGIN:VCALENDAR')) {
+                        return text;
+                    }
+                } catch (_) {
+                    // Prøv næste proxy
+                }
+            }
+
+            throw new Error('Kunne ikke hente iCal-feed fra DBU');
+        }
+
+        function parseIcsDate(value) {
+            if (!value) return null;
+            const clean = value.trim();
+
+            // Heldag: YYYYMMDD
+            if (/^\d{8}$/.test(clean)) {
+                const y = Number(clean.slice(0, 4));
+                const m = Number(clean.slice(4, 6)) - 1;
+                const d = Number(clean.slice(6, 8));
+                return { date: new Date(y, m, d), allDay: true };
+            }
+
+            // Tidspunkt: YYYYMMDDTHHMMSS(Z)
+            const match = clean.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/);
+            if (match) {
+                const [, y, mo, d, h, mi, s, isUtc] = match;
+                const date = isUtc
+                    ? new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s))
+                    : new Date(+y, +mo - 1, +d, +h, +mi, +s);
+                return { date, allDay: false };
+            }
+            return null;
+        }
+
+        function unescapeIcsText(text) {
+            return String(text || '')
+                .replace(/\\n/gi, ' ')
+                .replace(/\\,/g, ',')
+                .replace(/\\;/g, ';')
+                .replace(/\\\\/g, '\\')
+                .trim();
+        }
+
+        function parseIcsEvents(icsText) {
+            // Foldede linjer i ICS starter med mellemrum eller tab
+            const unfolded = icsText.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '');
+            const lines = unfolded.split(/\r?\n/);
+
+            let calName = '';
+            const events = [];
+            let current = null;
+
+            for (const line of lines) {
+                if (line.startsWith('X-WR-CALNAME:')) {
+                    calName = unescapeIcsText(line.slice('X-WR-CALNAME:'.length));
+                } else if (line === 'BEGIN:VEVENT') {
+                    current = {};
+                } else if (line === 'END:VEVENT') {
+                    if (current && current.start) {
+                        events.push(current);
+                    }
+                    current = null;
+                } else if (current) {
+                    const colonIdx = line.indexOf(':');
+                    if (colonIdx === -1) continue;
+                    const key = line.slice(0, colonIdx).split(';')[0].toUpperCase();
+                    const val = line.slice(colonIdx + 1);
+
+                    if (key === 'SUMMARY') current.summary = unescapeIcsText(val);
+                    if (key === 'LOCATION') current.location = unescapeIcsText(val);
+                    if (key === 'DTSTART') current.start = parseIcsDate(val);
+                    if (key === 'DTEND') current.end = parseIcsDate(val);
+                }
+            }
+
+            const now = new Date();
+            const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+            const upcoming = events
+                .filter((ev) => ev.start && ev.start.date >= startOfToday)
+                .sort((a, b) => a.start.date - b.start.date)
+                .slice(0, 12);
+
+            return { calName, events: upcoming };
+        }
+
+        function getActivityTag(summary) {
+            const s = (summary || '').toLowerCase();
+            if (s.includes('kamp') || s.includes(' - ')) {
+                return { text: 'Kamp', cls: 'bg-rose-50 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300' };
+            }
+            if (s.includes('stævne') || s.includes('cup')) {
+                return { text: 'Stævne', cls: 'bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300' };
+            }
+            if (s.includes('træning')) {
+                return { text: 'Træning', cls: 'bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300' };
+            }
+            return { text: 'Aktivitet', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300' };
+        }
+
+        function formatEventTime(start, end) {
+            const dayStr = start.date.toLocaleDateString('da-DK', {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short'
+            });
+
+            if (start.allDay) {
+                return `${dayStr} · Heldag`;
+            }
+
+            const startTime = start.date.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+            if (end && end.date) {
+                const endTime = end.date.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+                return `${dayStr} · ${startTime}–${endTime}`;
+            }
+            return `${dayStr} · kl. ${startTime}`;
+        }
+
+        async function loadKampKlarCard(slotNumber) {
+            const listEl = document.getElementById(`kk${slotNumber}-list`);
+            const url = slotNumber === 1 ? state.settings.kk1Url : state.settings.kk2Url;
+            const accentText = slotNumber === 1
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-orange-600 dark:text-orange-400';
+
+            if (!listEl) return;
+
+            if (!url || !url.trim()) {
+                listEl.innerHTML = `<div class="text-sm text-slate-400 p-3 text-center">Indsæt et KampKlar-link i indstillinger.</div>`;
+                return;
+            }
+
+            // Hvis brugeren har indsat et Google Kalender-link som backup
+            if (url.includes('calendar.google.com')) {
+                const embedUrl = buildGoogleCalendarEmbedUrl(url);
+                listEl.innerHTML = `
+                    <div class="w-full h-full min-h-[180px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
+                        <iframe src="${escapeHtml(embedUrl)}" class="w-full h-full border-0" frameborder="0" scrolling="no"></iframe>
+                    </div>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = `<div class="text-sm text-slate-400 p-4 text-center">Henter aktiviteter fra KampKlar...</div>`;
+
+            try {
+                const icsText = await fetchIcsThroughProxy(url);
+                const { events } = parseIcsEvents(icsText);
+
+                if (events.length === 0) {
+                    listEl.innerHTML = `<div class="text-sm text-slate-400 p-4 text-center">Ingen kommende aktiviteter i kalenderen.</div>`;
+                    return;
+                }
+
+                listEl.innerHTML = events.map((ev) => {
+                    const tag = getActivityTag(ev.summary);
+                    return `
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-semibold capitalize ${accentText}">${escapeHtml(formatEventTime(ev.start, ev.end))}</span>
+                                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${tag.cls} shrink-0">${tag.text}</span>
+                            </div>
+                            <div class="text-sm font-bold mt-1 leading-snug">${escapeHtml(ev.summary || 'Aktivitet')}</div>
+                            ${ev.location ? `<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">${escapeHtml(ev.location)}</div>` : ''}
+                        </div>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.warn(`KampKlar ${slotNumber} fejl:`, err);
+                listEl.innerHTML = `
+                    <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+                        <p class="font-semibold">DBU KampKlar svarede ikke lige nu.</p>
+                        <p>Tryk på <strong>Opdater</strong> om lidt – eller tilføj KampKlar-linket i Google Kalender ("Fra webadresse") og indsæt Google-linket herunder tandhjulet for 100% stabil visning.</p>
+                    </div>
+                `;
+            }
+        }
+
+        // ---------- 8. FÆLLES INDKØBSLISTE ----------
+        function renderShoppingList() {
+            const listEl = document.getElementById('shopping-list');
+            const countEl = document.getElementById('shopping-count');
+            const clearBtn = document.getElementById('clear-checked-btn');
+            if (!listEl) return;
+
+            const sorted = [...state.shoppingItems].sort((a, b) => {
+                if (a.checked !== b.checked) return a.checked ? 1 : -1;
+                return (b.createdAt || 0) - (a.createdAt || 0);
+            });
+
+            const remaining = sorted.filter((i) => !i.checked).length;
+            const checkedCount = sorted.length - remaining;
+
+            if (countEl) {
+                countEl.textContent = `${remaining} mangler`;
+            }
+            if (clearBtn) {
+                clearBtn.disabled = checkedCount === 0;
+            }
+
+            if (sorted.length === 0) {
+                listEl.innerHTML = `
+                    <li class="text-center text-sm text-slate-400 py-8">
+                        Indkøbslisten er tom. Skriv en vare ovenfor!
+                    </li>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = sorted.map((item) => `
+                <li class="flex items-center justify-between gap-2 p-2.5 rounded-xl border transition-colors ${
+                    item.checked
+                        ? 'bg-slate-50/70 dark:bg-slate-800/30 border-slate-100 dark:border-slate-800/60 opacity-65'
+                        : 'bg-slate-50 dark:bg-slate-800/80 border-slate-100 dark:border-slate-800'
+                }">
+                    <button
+                        type="button"
+                        data-action="toggle"
+                        data-id="${escapeHtml(item.id)}"
+                        class="flex items-center gap-3 flex-1 min-w-0 text-left py-0.5"
+                    >
+                        <span class="w-6 h-6 rounded-lg flex items-center justify-center border-2 shrink-0 transition-colors ${
+                            item.checked
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
+                        }">
+                            ${item.checked ? '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
+                        </span>
+                        <span class="text-base font-medium truncate ${item.checked ? 'line-through text-slate-400' : ''}">
+                            ${escapeHtml(item.text)}
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        data-action="delete"
+                        data-id="${escapeHtml(item.id)}"
+                        aria-label="Slet vare"
+                        class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shrink-0"
+                    >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </li>
+            `).join('');
+        }
+
+        async function addShoppingItem(text) {
+            const clean = text.trim();
+            if (!clean) return;
+
+            if (isLiveSyncActive && db) {
+                try {
+                    const shoppingCol = collection(db, 'artifacts', appId, 'public', 'data', 'shopping_items');
+                    await addDoc(shoppingCol, {
+                        text: clean,
+                        checked: false,
+                        createdAt: Date.now()
+                    });
+                    return;
+                } catch (err) {
+                    console.error('Kunne ikke tilføje vare til Firebase:', err);
+                }
+            }
+
+            state.shoppingItems.unshift({
+                id: 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                text: clean,
+                checked: false,
+                createdAt: Date.now()
+            });
+            saveLocalShoppingItems();
+            renderShoppingList();
+        }
+
+        async function toggleShoppingItem(id) {
+            const item = state.shoppingItems.find((i) => i.id === id);
+            if (!item) return;
+
+            const nextChecked = !item.checked;
+
+            if (isLiveSyncActive && db && !id.startsWith('local-')) {
+                try {
+                    const itemRef = doc(db, 'artifacts', appId, 'public', 'data', 'shopping_items', id);
+                    await updateDoc(itemRef, { checked: nextChecked });
+                    return;
+                } catch (err) {
+                    console.error('Kunne ikke opdatere vare i Firebase:', err);
+                }
+            }
+
+            item.checked = nextChecked;
+            saveLocalShoppingItems();
+            renderShoppingList();
+        }
+
+        async function deleteShoppingItem(id) {
+            if (isLiveSyncActive && db && !id.startsWith('local-')) {
+                try {
+                    const itemRef = doc(db, 'artifacts', appId, 'public', 'data', 'shopping_items', id);
+                    await deleteDoc(itemRef);
+                    return;
+                } catch (err) {
+                    console.error('Kunne ikke slette vare i Firebase:', err);
+                }
+            }
+
+            state.shoppingItems = state.shoppingItems.filter((i) => i.id !== id);
+            saveLocalShoppingItems();
+            renderShoppingList();
+        }
+
+        async function clearCheckedItems() {
+            const checked = state.shoppingItems.filter((i) => i.checked);
+            if (checked.length === 0) return;
+
+            if (isLiveSyncActive && db) {
+                try {
+                    await Promise.all(
+                        checked
+                            .filter((i) => !i.id.startsWith('local-'))
+                            .map((i) => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'shopping_items', i.id)))
+                    );
+                    return;
+                } catch (err) {
+                    console.error('Kunne ikke rydde købte varer i Firebase:', err);
+                }
+            }
+
+            state.shoppingItems = state.shoppingItems.filter((i) => !i.checked);
+            saveLocalShoppingItems();
+            renderShoppingList();
+        }
+
+        // ---------- 9. TEMA & INDSTILLINGER ----------
+        function initTheme() {
+            const savedTheme = localStorage.getItem('familiedashboard_theme');
+            if (savedTheme === 'dark') {
+                document.documentElement.classList.add('dark');
+            }
+        }
+
+        function toggleTheme() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            localStorage.setItem('familiedashboard_theme', isDark ? 'dark' : 'light');
+        }
+
+        function openSettingsModal() {
+            document.getElementById('setting-gcal-url').value = state.settings.gcalUrl || '';
+            document.getElementById('setting-kk1-name').value = state.settings.kk1Name || '';
+            document.getElementById('setting-kk2-name').value = state.settings.kk2Name || '';
+            document.getElementById('setting-kk1-url').value = state.settings.kk1Url || '';
+            document.getElementById('setting-kk2-url').value = state.settings.kk2Url || '';
+            document.getElementById('setting-city').value = state.settings.city || 'Viborg';
+
+            const modal = document.getElementById('settings-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeSettingsModal() {
+            const modal = document.getElementById('settings-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        async function saveSettingsFromModal(e) {
+            e.preventDefault();
+
+            state.settings = {
+                gcalUrl: document.getElementById('setting-gcal-url').value.trim(),
+                kk1Name: document.getElementById('setting-kk1-name').value.trim() || 'KampKlar – Philip',
+                kk2Name: document.getElementById('setting-kk2-name').value.trim() || 'KampKlar – Emma',
+                kk1Url: document.getElementById('setting-kk1-url').value.trim(),
+                kk2Url: document.getElementById('setting-kk2-url').value.trim(),
+                city: document.getElementById('setting-city').value
+            };
+
+            saveLocalSettings();
+            applySettingsToHeader();
+            closeSettingsModal();
+
+            if (!isShoppingAppMode) {
+                fetchWeather();
+                renderGoogleCalendar();
+                loadKampKlarCard(1);
+                loadKampKlarCard(2);
+            }
+
+            if (isLiveSyncActive && db) {
+                try {
+                    const settingsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'main');
+                    await setDoc(settingsDocRef, state.settings, { merge: true });
+                } catch (err) {
+                    console.warn('Kunne ikke synkronisere indstillinger:', err);
+                }
+            }
+        }
+
+        // ---------- 10. EVENT LISTENERS & OPSTART ----------
+        function applyAppMode() {
+            if (!isShoppingAppMode) return;
+
+            document.title = 'Indkøbsliste';
+            const titleEl = document.getElementById('header-title');
+            const dateEl = document.getElementById('current-date');
+            const settingsBtn = document.getElementById('open-settings');
+            const colLeft = document.getElementById('col-left');
+            const colMiddle = document.getElementById('col-middle');
+            const colShopping = document.getElementById('col-shopping');
+            const shoppingCard = document.getElementById('shopping-card');
+
+            if (titleEl) titleEl.textContent = 'Indkøbsliste';
+            if (dateEl) dateEl.classList.add('hidden');
+            if (settingsBtn) settingsBtn.classList.add('hidden');
+            if (colLeft) colLeft.classList.add('hidden');
+            if (colMiddle) colMiddle.classList.add('hidden');
+
+            if (colShopping) {
+                colShopping.classList.remove('md:col-span-4');
+                colShopping.classList.add('md:col-span-12', 'w-full', 'max-w-xl', 'mx-auto');
+            }
+            if (shoppingCard) {
+                shoppingCard.classList.remove('min-h-[340px]');
+                shoppingCard.classList.add('min-h-[calc(100vh-96px)]');
+            }
+        }
+
+        function initEventListeners() {
+            document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
+            document.getElementById('open-settings')?.addEventListener('click', openSettingsModal);
+            document.getElementById('close-settings')?.addEventListener('click', closeSettingsModal);
+            document.getElementById('cancel-settings')?.addEventListener('click', closeSettingsModal);
+            document.getElementById('settings-form')?.addEventListener('submit', saveSettingsFromModal);
+
+            document.getElementById('settings-modal')?.addEventListener('click', (e) => {
+                if (e.target.id === 'settings-modal') closeSettingsModal();
+            });
+
+            document.getElementById('refresh-weather')?.addEventListener('click', fetchWeather);
+            document.getElementById('refresh-kk1')?.addEventListener('click', () => loadKampKlarCard(1));
+            document.getElementById('refresh-kk2')?.addEventListener('click', () => loadKampKlarCard(2));
+
+            document.getElementById('shopping-form')?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const input = document.getElementById('shopping-input');
+                if (!input) return;
+                addShoppingItem(input.value);
+                input.value = '';
+                input.focus();
+            });
+
+            document.getElementById('shopping-list')?.addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-action]');
+                if (!btn) return;
+                const action = btn.dataset.action;
+                const id = btn.dataset.id;
+                if (action === 'toggle') toggleShoppingItem(id);
+                if (action === 'delete') deleteShoppingItem(id);
+            });
+
+            document.getElementById('clear-checked-btn')?.addEventListener('click', clearCheckedItems);
+        }
+
+        // Start dashboardet
+        function bootDashboard() {
+            loadLocalSettings();
+            applyAppMode();
+            initTheme();
+            initEventListeners();
+
+            updateClock();
+            setInterval(updateClock, 10000);
+
+            initLiveSync();
+
+            // Hent kun vejr og kalendere, når vi er i fuld dashboard-visning
+            if (!isShoppingAppMode) {
+                fetchWeather();
+                renderGoogleCalendar();
+                loadKampKlarCard(1);
+                loadKampKlarCard(2);
+
+                // Automatisk opdatering af vejr og KampKlar hver 30. minut
+                setInterval(() => {
+                    fetchWeather();
+                    loadKampKlarCard(1);
+                    loadKampKlarCard(2);
+                }, 30 * 60 * 1000);
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bootDashboard);
+        } else {
+            bootDashboard();
+        }
+    </script>
+</body>
+</html>
