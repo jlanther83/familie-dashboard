@@ -201,10 +201,10 @@
                         <h2 class="text-base font-bold truncate">Fælles indkøbsliste</h2>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        <span id="sync-badge" class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                        <button id="sync-badge" type="button" title="Tryk for at synkronisere nu" class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
                             <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
                             <span id="sync-text">Forbinder...</span>
-                        </span>
+                        </button>
                         <span id="shopping-count" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">0 mangler</span>
                     </div>
                 </div>
@@ -226,14 +226,14 @@
                     </button>
                 </form>
 
-                <!-- Selve indkøbslisten (synkroniseres live) -->
+                <!-- Selve indkøbslisten (synkroniseres via Netlify Database) -->
                 <ul id="shopping-list" class="flex-1 overflow-y-auto custom-scroll space-y-2 pr-1">
                     <!-- Udfyldes af JS -->
                 </ul>
 
                 <!-- Bundlinje med status og ryd-knap -->
                 <div class="pt-3 mt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-                    <span id="sync-footer-note" class="text-xs text-slate-400 dark:text-slate-500">Opdaterer live på alle enheder</span>
+                    <span id="sync-footer-note" class="text-xs text-slate-400 dark:text-slate-500">Synkroniserer via Netlify Database</span>
                     <button
                         id="clear-checked-btn"
                         type="button"
@@ -304,10 +304,10 @@
                     </select>
                 </div>
 
-                <!-- Enheds-ID til synkronisering -->
+                <!-- Status på database -->
                 <div class="pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <p class="text-[11px] font-medium text-slate-400 dark:text-slate-500">Enheds-ID (live synkronisering):</p>
-                    <p id="setting-user-id" class="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all mt-0.5">Lokal tilstand</p>
+                    <p class="text-[11px] font-medium text-slate-400 dark:text-slate-500">Databaseforbindelse:</p>
+                    <p id="setting-db-status" class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">Tjekker /api/dashboard...</p>
                 </div>
 
                 <div class="pt-3 flex justify-end gap-2">
@@ -322,44 +322,23 @@
         </div>
     </div>
 
-    <!-- ==================== JAVASCRIPT (Live synk, Vejr, Google Kalender & KampKlar) ==================== -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
+    <!-- ==================== JAVASCRIPT (Netlify Database, Vejr, Google Kalender & KampKlar) ==================== -->
+    <script>
         // ---------- 1. KONFIGURATION & TILSTAND ----------
-        // =========================================================================
-        // NETLIFY / EGEN HOSTING: Indsæt din egen firebaseConfig herunder
-        // (fra Firebase Console -> Project Settings -> Your apps -> Web-app).
-        // Når felterne er udfyldt, synkroniserer iPad og iPhones live på Netlify.
-        // =========================================================================
-        const MY_FIREBASE_CONFIG = {
-            apiKey: "",
-            authDomain: "",
-            projectId: "",
-            storageBucket: "",
-            messagingSenderId: "",
-            appId: ""
-        };
-
-        const hasCustomFirebase = Boolean(MY_FIREBASE_CONFIG.apiKey && MY_FIREBASE_CONFIG.projectId);
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'familiedashboard-home';
-        const firebaseConfig = typeof __firebase_config !== 'undefined'
-            ? JSON.parse(__firebase_config)
-            : (hasCustomFirebase ? MY_FIREBASE_CONFIG : null);
-        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        // Endepunktet til din Netlify Function, som taler med Netlify Database
+        const API_URL = '/api/dashboard';
+        // Hvor ofte dashboardet tjekker for nye varer fra andre enheder (2 sek. for realtidsfølelse)
+        const SYNC_INTERVAL_MS = 2000;
 
         // Tjek om siden er åbnet som ren Indkøbsliste-app (?app=indkoeb)
         const isShoppingAppMode = new URLSearchParams(window.location.search).get('app') === 'indkoeb';
 
-        let auth = null;
-        let db = null;
-        let currentUser = null;
-        let isLiveSyncActive = false;
-
-        const STORAGE_SETTINGS_KEY = 'familiedashboard_settings_v4';
-        const STORAGE_SHOPPING_KEY = 'familiedashboard_shopping_v4';
+        let isNetlifyDbActive = false;
+        let syncTimer = null;
+        let pendingMutations = 0;
+        let isFetchingDb = false;
+        let lastMutationFinishedAt = 0;
+        const STORAGE_SHOPPING_KEY = 'familiedashboard_shopping_v5';
 
         const CITIES = {
             'Viborg': { lat: 56.4532, lon: 9.4020 },
@@ -410,24 +389,27 @@
             const dot = document.getElementById('sync-dot');
             const text = document.getElementById('sync-text');
             const footerNote = document.getElementById('sync-footer-note');
+            const dbStatus = document.getElementById('setting-db-status');
             if (!dot || !text) return;
 
             dot.className = 'w-2 h-2 rounded-full';
             if (mode === 'live') {
                 dot.classList.add('bg-emerald-500');
-                text.textContent = label || 'Live';
-                if (footerNote) footerNote.textContent = 'Opdaterer live på alle enheder';
+                text.textContent = label || 'Netlify DB';
+                if (footerNote) footerNote.textContent = 'Synkroniseret via Netlify Database';
+                if (dbStatus) dbStatus.textContent = 'Forbundet til Netlify Database (/api/dashboard)';
             } else if (mode === 'local') {
                 dot.classList.add('bg-slate-400');
                 text.textContent = label || 'Lokal';
-                if (footerNote) footerNote.textContent = 'Gemmes lokalt på denne enhed';
+                if (footerNote) footerNote.textContent = 'Gemmes lokalt (tilslut Netlify DB for synk)';
+                if (dbStatus) dbStatus.textContent = 'Lokal tilstand (ingen /api/dashboard fundet)';
             } else {
                 dot.classList.add('bg-amber-400');
                 text.textContent = label || 'Forbinder...';
             }
         }
 
-        function loadLocalSettings() {
+        function loadLocalCache() {
             try {
                 const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
                 if (raw) {
@@ -481,86 +463,127 @@
             if (cityLabel) cityLabel.textContent = state.settings.city || 'Viborg';
         }
 
-        // ---------- 3. LIVE SYNKRONISERING (FIREBASE FIRESTORE) ----------
-        async function initLiveSync() {
-            if (!firebaseConfig) {
-                isLiveSyncActive = false;
-                setSyncBadge('local', 'Lokal');
-                return;
-            }
+        // ---------- 3. SYNKRONISERING MED NETLIFY DATABASE ----------
+        function applyServerItems(rows) {
+            if (!Array.isArray(rows)) return;
+            state.shoppingItems = rows.map((row) => ({
+                id: String(row.id),
+                text: row.text || '',
+                checked: Boolean(row.checked),
+                createdAt: Number(row.created_at || row.createdAt || 0)
+            }));
+            saveLocalShoppingItems();
+            renderShoppingList();
+        }
+
+        async function fetchFromNetlifyDb(silent = false) {
+            // Undgå at en gammel hentning overskriver brugerens igangværende tryk
+            if (pendingMutations > 0 || isFetchingDb) return;
+
+            isFetchingDb = true;
+            const requestStartedAt = Date.now();
 
             try {
-                const app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = getFirestore(app);
+                // Cache-busting sikrer, at Safari på en ældre iPad aldrig viser gamle data
+                const res = await fetch(`${API_URL}?_t=${requestStartedAt}`, {
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Cache-Control': 'no-cache'
+                    },
+                    cache: 'no-store'
+                });
 
-                if (initialAuthToken) {
-                    const cred = await signInWithCustomToken(auth, initialAuthToken);
-                    currentUser = cred.user;
-                } else {
-                    const cred = await signInAnonymously(auth);
-                    currentUser = cred.user;
-                }
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
 
-                isLiveSyncActive = true;
+                isNetlifyDbActive = true;
                 setSyncBadge('live', 'Live');
 
-                const uidEl = document.getElementById('setting-user-id');
-                if (uidEl && currentUser) {
-                    uidEl.textContent = currentUser.uid;
+                // Ignorér svaret, hvis brugeren har ændret noget imens hentningen var undervejs
+                if (pendingMutations > 0 || requestStartedAt < lastMutationFinishedAt) {
+                    return;
                 }
 
-                // Lyt på fælles indkøbsliste i realtid
-                const shoppingCol = collection(db, 'artifacts', appId, 'public', 'data', 'shopping_items');
-                onSnapshot(shoppingCol, (snapshot) => {
-                    const items = [];
-                    snapshot.forEach((docSnap) => {
-                        const data = docSnap.data();
-                        items.push({
-                            id: docSnap.id,
-                            text: data.text || '',
-                            checked: Boolean(data.checked),
-                            createdAt: data.createdAt || 0
-                        });
-                    });
-                    state.shoppingItems = items;
-                    saveLocalShoppingItems();
-                    renderShoppingList();
-                }, (err) => {
-                    console.error('Fejl ved live indkøbsliste:', err);
-                    setSyncBadge('local', 'Lokal');
-                    isLiveSyncActive = false;
-                });
+                if (Array.isArray(data.items)) {
+                    applyServerItems(data.items);
+                }
 
-                // Lyt på fælles dashboard-indstillinger
-                const settingsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'main');
-                onSnapshot(settingsDocRef, (docSnap) => {
-                    if (docSnap.exists()) {
-                        const remote = docSnap.data();
-                        const prevCity = state.settings.city;
-                        const prevGcal = state.settings.gcalUrl;
-                        const prevKk1 = state.settings.kk1Url;
-                        const prevKk2 = state.settings.kk2Url;
+                if (data.settings && typeof data.settings === 'object' && Object.keys(data.settings).length > 0) {
+                    const prevCity = state.settings.city;
+                    const prevGcal = state.settings.gcalUrl;
+                    const prevKk1 = state.settings.kk1Url;
+                    const prevKk2 = state.settings.kk2Url;
 
-                        state.settings = { ...DEFAULT_SETTINGS, ...remote };
-                        saveLocalSettings();
-                        applySettingsToHeader();
+                    state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+                    saveLocalSettings();
+                    applySettingsToHeader();
 
-                        if (!isShoppingAppMode) {
-                            if (prevCity !== state.settings.city) fetchWeather();
-                            if (prevGcal !== state.settings.gcalUrl) renderGoogleCalendar();
-                            if (prevKk1 !== state.settings.kk1Url) loadKampKlarCard(1);
-                            if (prevKk2 !== state.settings.kk2Url) loadKampKlarCard(2);
-                        }
+                    if (!isShoppingAppMode) {
+                        if (prevCity !== state.settings.city) fetchWeather();
+                        if (prevGcal !== state.settings.gcalUrl) renderGoogleCalendar();
+                        if (prevKk1 !== state.settings.kk1Url) loadKampKlarCard(1);
+                        if (prevKk2 !== state.settings.kk2Url) loadKampKlarCard(2);
                     }
-                }, (err) => {
-                    console.warn('Kunne ikke lytte på fælles indstillinger:', err);
-                });
+                }
             } catch (err) {
-                console.warn('Firebase ikke tilgængelig, skifter til lokal lagring:', err);
-                isLiveSyncActive = false;
-                setSyncBadge('local', 'Lokal');
+                if (!silent) {
+                    isNetlifyDbActive = false;
+                    setSyncBadge('local', 'Lokal');
+                }
+            } finally {
+                isFetchingDb = false;
             }
+        }
+
+        async function postToNetlifyDb(payload) {
+            pendingMutations++;
+            try {
+                const res = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Cache-Control': 'no-cache'
+                    },
+                    cache: 'no-store',
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                isNetlifyDbActive = true;
+                setSyncBadge('live', 'Live');
+
+                return data;
+            } catch (err) {
+                if (isNetlifyDbActive) {
+                    console.error('Fejl ved skrivning til Netlify Database:', err);
+                }
+                return null;
+            } finally {
+                pendingMutations = Math.max(0, pendingMutations - 1);
+                lastMutationFinishedAt = Date.now();
+            }
+        }
+
+        async function initNetlifySync() {
+            await fetchFromNetlifyDb(false);
+
+            // Start ALTID løbende synkronisering – også hvis første kald fejlede (f.eks. ved koldstart eller Wi-Fi-dvale)
+            if (syncTimer) clearInterval(syncTimer);
+            syncTimer = setInterval(() => {
+                if (!document.hidden) {
+                    fetchFromNetlifyDb(true);
+                }
+            }, SYNC_INTERVAL_MS);
+
+            // Hent straks friske data, når skærmen vækkes, appen åbnes igen eller Wi-Fi kommer tilbage
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) fetchFromNetlifyDb(true);
+            });
+            window.addEventListener('focus', () => fetchFromNetlifyDb(true));
+            window.addEventListener('pageshow', () => fetchFromNetlifyDb(true));
+            window.addEventListener('online', () => fetchFromNetlifyDb(false));
         }
 
         // ---------- 4. LIVE UR & DATO ----------
@@ -639,7 +662,6 @@
                 document.getElementById('weather-rain').textContent = `${rainMax}%`;
                 document.getElementById('weather-icon').innerHTML = getWeatherSvg(meta.icon, 'w-12 h-12');
 
-                // 4 tidspunkter hen over dagen
                 const slots = [8, 12, 16, 20];
                 const hourlyEl = document.getElementById('weather-hourly');
                 hourlyEl.innerHTML = slots.map((hour) => {
@@ -669,7 +691,6 @@
             try {
                 const parsed = new URL(trimmed);
 
-                // Hvis det allerede er et embed-link
                 if (parsed.pathname.includes('/calendar/embed')) {
                     if (!parsed.searchParams.has('mode')) parsed.searchParams.set('mode', 'AGENDA');
                     if (!parsed.searchParams.has('hl')) parsed.searchParams.set('hl', 'da');
@@ -681,16 +702,13 @@
                     return parsed.toString();
                 }
 
-                // Hvis det er et delingslink med ?cid=...
                 const cid = parsed.searchParams.get('cid');
                 if (cid) {
                     let calId = cid;
                     try {
                         const decoded = atob(cid.replace(/-/g, '+').replace(/_/g, '/'));
                         if (decoded.includes('@')) calId = decoded;
-                    } catch (_) {
-                        // Brug rå cid hvis den ikke er base64
-                    }
+                    } catch (_) {}
                     const embed = new URL('https://calendar.google.com/calendar/embed');
                     embed.searchParams.set('src', calId);
                     embed.searchParams.set('ctz', 'Europe/Copenhagen');
@@ -782,7 +800,6 @@
                     let text = await fetchWithTimeout(proxyUrl, 7500);
                     if (!text) continue;
 
-                    // Nogle proxies returnerer data:text/calendar;base64,...
                     if (text.startsWith('data:') && text.includes('base64,')) {
                         const b64Part = text.split('base64,')[1];
                         text = decodeBase64Utf8(b64Part);
@@ -791,9 +808,7 @@
                     if (text.includes('BEGIN:VCALENDAR')) {
                         return text;
                     }
-                } catch (_) {
-                    // Prøv næste proxy
-                }
+                } catch (_) {}
             }
 
             throw new Error('Kunne ikke hente iCal-feed fra DBU');
@@ -803,7 +818,6 @@
             if (!value) return null;
             const clean = value.trim();
 
-            // Heldag: YYYYMMDD
             if (/^\d{8}$/.test(clean)) {
                 const y = Number(clean.slice(0, 4));
                 const m = Number(clean.slice(4, 6)) - 1;
@@ -811,7 +825,6 @@
                 return { date: new Date(y, m, d), allDay: true };
             }
 
-            // Tidspunkt: YYYYMMDDTHHMMSS(Z)
             const match = clean.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/);
             if (match) {
                 const [, y, mo, d, h, mi, s, isUtc] = match;
@@ -833,7 +846,6 @@
         }
 
         function parseIcsEvents(icsText) {
-            // Foldede linjer i ICS starter med mellemrum eller tab
             const unfolded = icsText.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '');
             const lines = unfolded.split(/\r?\n/);
 
@@ -922,7 +934,6 @@
                 return;
             }
 
-            // Hvis brugeren har indsat et Google Kalender-link som backup
             if (url.includes('calendar.google.com')) {
                 const embedUrl = buildGoogleCalendarEmbedUrl(url);
                 listEl.innerHTML = `
@@ -1041,87 +1052,114 @@
             const clean = text.trim();
             if (!clean) return;
 
-            if (isLiveSyncActive && db) {
-                try {
-                    const shoppingCol = collection(db, 'artifacts', appId, 'public', 'data', 'shopping_items');
-                    await addDoc(shoppingCol, {
-                        text: clean,
-                        checked: false,
-                        createdAt: Date.now()
-                    });
-                    return;
-                } catch (err) {
-                    console.error('Kunne ikke tilføje vare til Firebase:', err);
-                }
-            }
+            const tempId = 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+            const createdAt = Date.now();
 
+            // Opdater UI med det samme for hurtig respons på iPad/iPhone
             state.shoppingItems.unshift({
-                id: 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                id: tempId,
                 text: clean,
                 checked: false,
-                createdAt: Date.now()
+                createdAt
             });
             saveLocalShoppingItems();
             renderShoppingList();
+
+            const res = await postToNetlifyDb({ action: 'add_item', text: clean, createdAt });
+            if (res && Array.isArray(res.items) && pendingMutations === 0) {
+                applyServerItems(res.items);
+            } else if (res && res.item) {
+                const idx = state.shoppingItems.findIndex((i) => i.id === tempId);
+                if (idx !== -1) {
+                    state.shoppingItems[idx] = {
+                        id: String(res.item.id),
+                        text: res.item.text,
+                        checked: Boolean(res.item.checked),
+                        createdAt: Number(res.item.created_at || createdAt)
+                    };
+                    saveLocalShoppingItems();
+                    renderShoppingList();
+                }
+            }
         }
 
         async function toggleShoppingItem(id) {
             const item = state.shoppingItems.find((i) => i.id === id);
             if (!item) return;
 
-            const nextChecked = !item.checked;
-
-            if (isLiveSyncActive && db && !id.startsWith('local-')) {
-                try {
-                    const itemRef = doc(db, 'artifacts', appId, 'public', 'data', 'shopping_items', id);
-                    await updateDoc(itemRef, { checked: nextChecked });
-                    return;
-                } catch (err) {
-                    console.error('Kunne ikke opdatere vare i Firebase:', err);
-                }
-            }
-
-            item.checked = nextChecked;
+            item.checked = !item.checked;
             saveLocalShoppingItems();
             renderShoppingList();
+
+            if (!id.startsWith('local-')) {
+                const res = await postToNetlifyDb({ action: 'toggle_item', id: Number(id), checked: item.checked });
+                if (res && Array.isArray(res.items) && pendingMutations === 0) {
+                    applyServerItems(res.items);
+                }
+            }
         }
 
         async function deleteShoppingItem(id) {
-            if (isLiveSyncActive && db && !id.startsWith('local-')) {
-                try {
-                    const itemRef = doc(db, 'artifacts', appId, 'public', 'data', 'shopping_items', id);
-                    await deleteDoc(itemRef);
-                    return;
-                } catch (err) {
-                    console.error('Kunne ikke slette vare i Firebase:', err);
-                }
-            }
-
             state.shoppingItems = state.shoppingItems.filter((i) => i.id !== id);
             saveLocalShoppingItems();
             renderShoppingList();
+
+            if (!id.startsWith('local-')) {
+                const res = await postToNetlifyDb({ action: 'delete_item', id: Number(id) });
+                if (res && Array.isArray(res.items) && pendingMutations === 0) {
+                    applyServerItems(res.items);
+                }
+            }
         }
 
         async function clearCheckedItems() {
-            const checked = state.shoppingItems.filter((i) => i.checked);
-            if (checked.length === 0) return;
-
-            if (isLiveSyncActive && db) {
-                try {
-                    await Promise.all(
-                        checked
-                            .filter((i) => !i.id.startsWith('local-'))
-                            .map((i) => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'shopping_items', i.id)))
-                    );
-                    return;
-                } catch (err) {
-                    console.error('Kunne ikke rydde købte varer i Firebase:', err);
-                }
-            }
+            const hasChecked = state.shoppingItems.some((i) => i.checked);
+            if (!hasChecked) return;
 
             state.shoppingItems = state.shoppingItems.filter((i) => !i.checked);
             saveLocalShoppingItems();
             renderShoppingList();
+
+            const res = await postToNetlifyDb({ action: 'clear_checked' });
+            if (res && Array.isArray(res.items) && pendingMutations === 0) {
+                applyServerItems(res.items);
+            }
+        }
+
+        async function toggleShoppingItem(id) {
+            const item = state.shoppingItems.find((i) => i.id === id);
+            if (!item) return;
+
+            item.checked = !item.checked;
+            saveLocalShoppingItems();
+            renderShoppingList();
+
+            if (isNetlifyDbActive && !id.startsWith('local-')) {
+                await postToNetlifyDb({ action: 'toggle_item', id: Number(id), checked: item.checked });
+            }
+        }
+
+        async function deleteShoppingItem(id) {
+            state.shoppingItems = state.shoppingItems.filter((i) => i.id !== id);
+            saveLocalShoppingItems();
+            renderShoppingList();
+
+            if (isNetlifyDbActive && !id.startsWith('local-')) {
+                await postToNetlifyDb({ action: 'delete_item', id: Number(id) });
+            }
+        }
+
+        async function clearCheckedItems() {
+            const hasChecked = state.shoppingItems.some((i) => i.checked);
+            if (!hasChecked) return;
+
+            state.shoppingItems = state.shoppingItems.filter((i) => !i.checked);
+            saveLocalShoppingItems();
+            renderShoppingList();
+
+            if (isNetlifyDbActive) {
+                await postToNetlifyDb({ action: 'clear_checked' });
+            }
         }
 
         // ---------- 9. TEMA & INDSTILLINGER ----------
@@ -1179,13 +1217,8 @@
                 loadKampKlarCard(2);
             }
 
-            if (isLiveSyncActive && db) {
-                try {
-                    const settingsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'main');
-                    await setDoc(settingsDocRef, state.settings, { merge: true });
-                } catch (err) {
-                    console.warn('Kunne ikke synkronisere indstillinger:', err);
-                }
+            if (isNetlifyDbActive) {
+                await postToNetlifyDb({ action: 'save_settings', settings: state.settings });
             }
         }
 
@@ -1232,7 +1265,7 @@
             document.getElementById('refresh-weather')?.addEventListener('click', fetchWeather);
             document.getElementById('refresh-kk1')?.addEventListener('click', () => loadKampKlarCard(1));
             document.getElementById('refresh-kk2')?.addEventListener('click', () => loadKampKlarCard(2));
-
+            document.getElementById('sync-badge')?.addEventListener('click', () => fetchFromNetlifyDb(false));
             document.getElementById('shopping-form')?.addEventListener('submit', (e) => {
                 e.preventDefault();
                 const input = document.getElementById('shopping-input');
@@ -1254,9 +1287,8 @@
             document.getElementById('clear-checked-btn')?.addEventListener('click', clearCheckedItems);
         }
 
-        // Start dashboardet
         function bootDashboard() {
-            loadLocalSettings();
+            loadLocalCache();
             applyAppMode();
             initTheme();
             initEventListeners();
@@ -1264,16 +1296,14 @@
             updateClock();
             setInterval(updateClock, 10000);
 
-            initLiveSync();
+            initNetlifySync();
 
-            // Hent kun vejr og kalendere, når vi er i fuld dashboard-visning
             if (!isShoppingAppMode) {
                 fetchWeather();
                 renderGoogleCalendar();
                 loadKampKlarCard(1);
                 loadKampKlarCard(2);
 
-                // Automatisk opdatering af vejr og KampKlar hver 30. minut
                 setInterval(() => {
                     fetchWeather();
                     loadKampKlarCard(1);
