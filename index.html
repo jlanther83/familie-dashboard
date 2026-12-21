@@ -349,7 +349,7 @@
                 </div>
             </div>
 
-            <!-- KORT 6: ForældreIntra (Ugeplan, Beskeder & Opslagstavle for både Emma & Philip) -->
+            <!-- KORT 6: ForældreIntra (Lektiebog, Beskeder & Opslagstavle for både Emma & Philip) -->
             <div id="foraeldreintra-card" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex-1 flex flex-col min-h-[260px] lg:min-h-0">
                 <div class="flex items-center justify-between gap-2 mb-2 shrink-0">
                     <div class="flex items-center gap-2 min-w-0">
@@ -369,8 +369,8 @@
 
                 <!-- 3 store faner til iPad-touch -->
                 <div class="grid grid-cols-3 gap-1.5 p-1 mb-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0">
-                    <button type="button" data-intra-tab="ugeplan" class="intra-tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition-all bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-sm">
-                        Ugeplan
+                    <button type="button" data-intra-tab="lektiebog" class="intra-tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition-all bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-sm">
+                        Lektiebog
                     </button>
                     <button type="button" data-intra-tab="beskeder" class="intra-tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition-all text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
                         Beskeder <span id="intra-msg-count" class="ml-0.5 text-[10px] opacity-80"></span>
@@ -517,13 +517,13 @@
         let gcalIcsAvailable = false;
 
         // Tilstand til ForældreIntra (understøtter flere børn, f.eks. Emma & Philip)
-        let activeIntraTab = 'ugeplan';
+        let activeIntraTab = 'lektiebog';
         let activeIntraChild = 'ALL';
         let intraData = {
             configured: false,
             children: [],
             baseUrl: 'https://viborgrealskole.m.skoleintra.dk',
-            ugeplan: [],
+            lektiebog: [],
             beskeder: [],
             opslagstavle: [],
             error: ''
@@ -1298,7 +1298,7 @@
             }
         }
 
-        // ---------- 8. FORÆLDREINTRA (EMMA & PHILIP – UGEPLAN, BESKEDER & OPSLAG) ----------
+        // ---------- 8. FORÆLDREINTRA (EMMA & PHILIP – LEKTIEBOG, BESKEDER & OPSLAG) ----------
         function getChildBadgeClasses(childName) {
             const lower = String(childName || '').toLowerCase();
             if (lower.includes('&')) {
@@ -1380,7 +1380,6 @@
                 return;
             }
 
-            // Hvis det valgte barn ikke findes længere, nulstil til Alle
             if (activeIntraChild !== 'ALL' && !children.includes(activeIntraChild)) {
                 activeIntraChild = 'ALL';
             }
@@ -1435,8 +1434,8 @@
 
             const items = getFilteredIntraItems(activeIntraTab);
             if (items.length === 0) {
-                const emptyLabel = activeIntraTab === 'ugeplan'
-                    ? 'Ingen punkter fundet i ugeplanen.'
+                const emptyLabel = activeIntraTab === 'lektiebog'
+                    ? 'Ingen lektier fundet i lektiebogen.'
                     : activeIntraTab === 'beskeder'
                         ? 'Ingen nye beskeder fundet.'
                         : 'Ingen opslag på opslagstavlen.';
@@ -1466,7 +1465,7 @@
         async function fetchForaeldreIntra(forceRefresh = false) {
             const container = document.getElementById('intra-content');
             if (container && forceRefresh) {
-                container.innerHTML = `<div class="text-xs text-slate-400 p-4 text-center">Logger ind på ForældreIntra og henter for Emma & Philip...</div>`;
+                container.innerHTML = `<div class="text-xs text-slate-400 p-4 text-center">Logger ind på ForældreIntra og henter lektiebog for Emma & Philip...</div>`;
             }
 
             try {
@@ -1485,7 +1484,7 @@
                     configured: true,
                     children: childrenList,
                     baseUrl: data.baseUrl || 'https://viborgrealskole.m.skoleintra.dk',
-                    ugeplan: Array.isArray(data.ugeplan) ? data.ugeplan : [],
+                    lektiebog: Array.isArray(data.lektiebog) ? data.lektiebog : (Array.isArray(data.ugeplan) ? data.ugeplan : []),
                     beskeder: Array.isArray(data.beskeder) ? data.beskeder : [],
                     opslagstavle: Array.isArray(data.opslagstavle) ? data.opslagstavle : [],
                     error: data.error || ''
