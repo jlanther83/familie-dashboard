@@ -23,6 +23,136 @@ function cleanText(str) {
     return String(str || "").replace(/\s+/g, " ").trim();
 }
 
+function cleanMultilineText(str) {
+    return String(str || "")
+        .replace(/\r/g, "")
+        .split("\n")
+        .map((line) => line.replace(/[ \t]+/g, " ").trim())
+        .filter((line) => line.length > 0)
+        .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+function stripSkoleIntraChrome(text) {
+    let out = String(text || "");
+
+    // Hvis SkoleIntras mobil-menu slap igennem, klip alt før selve sidens indhold
+    const markers = [
+        /×\s*Fortryd\s*/gi,
+        /Valgte underside[^\n]*?(?:Fortryd|Lektiebog|Ugeplaner|Beskeder|Forside)\s*/gi,
+        /Vis hovedmenu[\s\S]*?Planer\s*\d+\s*/gi,
+        /Henter\.\.\.\s*fejl\s*Hent nye påmindelser/gi
+    ];
+
+    for (const re of markers) {
+        if (re.test(out)) {
+            const parts = out.split(re);
+            const lastPart = parts[parts.length - 1];
+            if (lastPart && lastPart.trim().length > 0) {
+                out = lastPart;
+            }
+        }
+    }
+
+    // Fjern enkelte løse menulinjer
+    const junkLineRe =
+        /^(vis hovedmenu|fortryd|luk|×|log ud|indstillinger|hent nye påmindelser|valgte underside|forside\s*\d*|beskeder\s*\d*|kontaktbog\s*\d*|kalender\s*\d*|dagbøger\s*\d*|ugeplan\s*&\s*lektier\s*\d*|blanketter\s*\d*|læsekontrakt\s*\d*|kontakt\s*\d*|links\s*\d*|dokumenter\s*\d*|billeder\s*\d*|planer\s*\d*|ugeplaner|lektiebog)$/i;
+
+    const lines = out
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && !junkLineRe.test(l));
+
+    return cleanMultilineText(lines.join("\n"));
+}
+
+function extractReadableText($, rootEl) {
+    const clone = rootEl.clone();
+    clone.find("br").replaceWith("\n");
+    clone.find("p, div, li, tr, h1, h2, h3, h4, h5, h6, section, article").each((_, el) => {
+        $(el).append("\n");
+    });
+    return stripSkoleIntraChrome(clone.text());
+}
+
+function getCleanedContentRoot(html) {
+    const $ = cheerio.load(html || "");
+
+    // 1. Fjern scripts, styles og semantisk navigation
+    $(
+        [
+            "script",
+            "style",
+            "noscript",
+            "svg",
+            "template",
+            "iframe",
+            "header",
+            "nav",
+            "footer",
+            "aside",
+            '[role="navigation"]',
+            '[role="banner"]',
+            '[role="dialog"]',
+            '[aria-hidden="true"]'
+        ].join(", ")
+    ).remove();
+
+    // 2. Fjern SkoleIntra-menuer, topbar, barn-vælger, påmindelser og pop-up-menuer
+    $("[class], [id]").each((_, el) => {
+        const node = $(el);
+        const cls = String(node.attr("class") || "");
+        const id = String(node.attr("id") || "");
+        const combined = `${cls} ${id}`;
+        if (
+            /(^|[\s_-])(header|topbar|top-bar|navbar|nav-bar|sidebar|side-bar|main-menu|sub-menu|submenu|mobile-menu|navigation|breadcrumb|notification|reminder|modal|dialog|popup|overlay|child-?select|user-?menu|footer|skip-link|sk-menu|sk-nav|sk-header|sk-top|sk-drawer|sk-flyout)([\s_-]|$)/i.test(
+                combined
+            )
+        ) {
+            node.remove();
+        }
+    });
+
+    // 3. Fjern blokke der tydeligt er SkoleIntras hovedmenu (indeholder både "Log ud" og "Forside")
+    $("div, ul, section").each((_, el) => {
+        const node = $(el);
+        if (node.find("main, [role='main']").length > 0) return;
+        const txt = cleanText(node.text());
+        if (
+            txt.length < 1200 &&
+            ((txt.includes("Vis hovedmenu") && txt.includes("Log ud")) ||
+                (txt.includes("Beskeder") && txt.includes("Kontaktbog") && txt.includes("Blanketter")))
+        ) {
+            node.remove();
+        }
+    });
+
+    // 4. Find det mest specifikke indholdsområde
+    const contentSelectors = [
+        "main",
+        '[role="main"]',
+        "#sk-main-content",
+        ".sk-main-content",
+        "#main-content",
+        ".main-content",
+        "#content",
+        ".sk-content",
+        ".sk-page-content",
+        ".sk-page-body",
+        ".sk-body-content"
+    ];
+
+    for (const sel of contentSelectors) {
+        const el = $(sel).first();
+        if (el.length > 0 && cleanText(el.text()).length > 3) {
+            return { $, root: el };
+        }
+    }
+
+    return { $, root: $("body").first() };
+}
+
 function resolveHref(currentUrl, href) {
     try {
         return new URL(href, currentUrl).toString();
@@ -209,7 +339,6 @@ function extractChildrenFromHtml(html, currentUrl, baseUrl) {
         const id = match[1];
         const rawSlug = match[2];
 
-        // Ignorér tekniske endepunkter og sammenklistrede slugs som "Emmaitem"
         if (
             /^(item|messaging|account|api|settings|confirmcontacts|index|frontpage|diary|calendar)$/i.test(rawSlug) ||
             /(item|messaging|weeklyplan|diary|frontpage|index)$/i.test(rawSlug)
@@ -299,53 +428,61 @@ function findMenuLink($, pageUrl, patterns) {
 }
 
 function extractListItems(html, pageUrl, fallbackMeta, childName) {
-    const $ = cheerio.load(html || "");
-    $("script, style, noscript, svg").remove();
-
+    const { $, root } = getCleanedContentRoot(html);
     const items = [];
     const seen = new Set();
 
     const selectors = [
         ".sk-list-item",
         ".sk-message-item",
+        ".sk-message-row",
+        ".sk-thread-item",
         ".sk-bulletin-item",
+        ".sk-news-item",
         ".sk-weekly-plan-item",
+        ".sk-homework-item",         ".sk-diary-entry",
+       ".sk-card",
+        ".sk-box",
         ".list-group-item",
         "article",
-        "main li",
-        "#content li",
-        ".sk-page-content li",
-        ".sk-page-content .sk-box",
+        "ul > li",
         "table tbody tr"
     ];
 
     for (const sel of selectors) {
-        $(sel).each((_, el) => {
+        root.find(sel).each((_, el) => {
             const node = $(el);
-            if (node.closest("nav, header, footer, .sk-menu, .sk-navbar").length > 0) return;
+            const rawReadable = extractReadableText($, node);
+            if (!rawReadable || rawReadable.length < 4) return;
 
             const linkEl = node.find("a[href]").first();
             const href = linkEl.attr("href") ? resolveHref(pageUrl, linkEl.attr("href")) : pageUrl;
 
             const headingText = cleanText(
-                node.find("h1, h2, h3, h4, .sk-title, .title, strong").first().text() ||
+                node.find("h1, h2, h3, h4, .sk-title, .title, .subject, strong").first().text() ||
                 linkEl.text()
             );
 
-            const fullText = cleanText(node.text());
-            if (!fullText || fullText.length < 4) return;
-
-            const title = headingText || fullText.slice(0, 90);
-            if (/^(log ud|tilbage|forside|menu|indstillinger|hjælp)$/i.test(title)) return;
-
-            let bodyText = fullText;
-            if (headingText && bodyText.startsWith(headingText)) {
-                bodyText = cleanText(bodyText.slice(headingText.length));
+            const lines = rawReadable.split("\n").filter(Boolean);
+            const title = headingText || lines[0] || "";
+            if (!title || title.length < 2) return;
+            if (/^(log ud|tilbage|forside|menu|indstillinger|hjælp|vis hovedmenu|fortryd|ugeplaner|lektiebog)$/i.test(title)) {
+                return;
             }
 
-            const dateMatch = fullText.match(/\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b/);
+            let bodyText = rawReadable;
+            if (headingText && bodyText.startsWith(headingText)) {
+                bodyText = cleanMultilineText(bodyText.slice(headingText.length));
+            } else if (!headingText && lines.length > 1) {
+                bodyText = cleanMultilineText(lines.slice(1).join("\n"));
+            }
+
+            const dateMatch = rawReadable.match(/\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b/);
             const meta = dateMatch ? `${fallbackMeta} • ${dateMatch[0]}` : fallbackMeta;
-            const unread = node.hasClass("unread") || node.hasClass("sk-unread") || node.find(".unread, .sk-unread").length > 0;
+            const unread =
+                node.hasClass("unread") ||
+                node.hasClass("sk-unread") ||
+                node.find(".unread, .sk-unread").length > 0;
 
             const dedupKey = `${title.toLowerCase()}|${bodyText.slice(0, 60).toLowerCase()}`;
             if (seen.has(dedupKey)) return;
@@ -353,7 +490,7 @@ function extractListItems(html, pageUrl, fallbackMeta, childName) {
 
             items.push({
                 title: title.slice(0, 140),
-                text: bodyText.slice(0, 800),
+                text: bodyText.slice(0, 2000),
                 meta,
                 url: href || pageUrl,
                 unread,
@@ -362,15 +499,28 @@ function extractListItems(html, pageUrl, fallbackMeta, childName) {
             });
         });
 
-        if (items.length >= 3) break;
+        if (items.length >= 2) break;
     }
 
-    if (items.length === 0) {
-        const mainText = cleanText($("main, #content, .sk-page-content, body").first().text());
-        if (mainText && mainText.length > 20) {
+     // Hvis ingen listeelementer matchede, udtræk selve hovedteksten (uden menu!)
+   if (items.length === 0) {
+        const cleanedBody = extractReadableText($, root);
+        if (cleanedBody && cleanedBody.length > 5) {
+            const lines = cleanedBody.split("\n").filter(Boolean);
+            const isEmptyNotice = /der er ingen|ingen ugeplaner|ingen beskeder|ingen opslag|ingen lektier/i.test(
+                cleanedBody
+            );
+            const title = isEmptyNotice
+                ? `Ingen ${fallbackMeta.toLowerCase()} lige nu`
+                : (lines[0] && lines[0].length <= 90 ? lines[0] : `${fallbackMeta} (${childName})`);
+            const text =
+                !isEmptyNotice && lines.length > 1 && lines[0] === title
+                    ? lines.slice(1).join("\n")
+                    : cleanedBody;
+
             items.push({
-                title: `${fallbackMeta} (${childName})`,
-                text: mainText.slice(0, 1000),
+                title,
+                text: text.slice(0, 2000),
                 meta: fallbackMeta,
                 url: pageUrl,
                 unread: false,
@@ -381,6 +531,28 @@ function extractListItems(html, pageUrl, fallbackMeta, childName) {
     }
 
     return items.slice(0, 15);
+}
+
+async function enrichMessageBodies(items, pageUrl, jar) {
+    const toEnrich = items
+        .filter((it) => it.url && it.url !== pageUrl && (!it.text || it.text.length < 140))
+        .slice(0, 4);
+
+    await Promise.all(
+        toEnrich.map(async (item) => {
+            try {
+                const detailPage = await fetchWithCookies(item.url, jar);
+                if (isErrorPage(detailPage)) return;
+                const { $, root } = getCleanedContentRoot(detailPage.html);
+                const fullText = extractReadableText($, root);
+                if (fullText && fullText.length > (item.text || "").length) {
+                    item.text = fullText.slice(0, 2500);
+                }
+            } catch (_) {}
+        })
+    );
+
+    return items;
 }
 
 function mergeChildItems(allItems) {
@@ -424,63 +596,69 @@ async function fetchChildData(child, jar, existingHomePage = null) {
               );
 
     if (isErrorPage(childHome)) {
-        return { ugeplan: [], beskeder: [], opslagstavle: [] };
+        return {  ugeplan: [], beskeder: [], opslagstavle: [] };
     }
 
     const $home = cheerio.load(childHome.html);
 
-    const ugeplanLink = findMenuLink($home, childHome.url, [/weeklyplan/i, /ugeplan/i, /lektiebog/i, /homework/i]);
+    const ugeplanLink = findMenuLink($home, childHome.url, [/weeklyplan/i, /ugeplan/i, /lektier/i, /homework/i]);iary/i]);
     const beskederLink = findMenuLink($home, childHome.url, [/messaging/i, /besked/i, /messages/i]);
     const opslagLink = findMenuLink($home, childHome.url, [/bulletin/i, /opslagstavle/i, /nyheder/i, /frontpage/i]);
 
-    // 1. Ugeplan (følg automatisk undermenu-linket "Ugeplaner" hvis siden kun viser menu)
-    let ugeplanPage = await fetchFirstValidPage(
+rmenuen i  Lektiebog
+    let ugeplanPagektdidate fetchFirstValidPage(
         [
-            ugeplanLink,
-            `${child.prefixUrl}/item/weeklyplansandhomework/item/class`,
-            `${child.prefixUrl}/item/weeklyplansandhomework`,
-            `${child.prefixUrl}/diary`
-        ],
+            ugeplanLink,f (!isErPagn `${child.prefixUrl}/item/weeklyplansandhomework/item/class`,  lektielekte(
+            [
+                ugeplanMenuLink,
+            `${child.prefixUrl}/item/weeklyplanhomework`,
+        `${child let lektiebogUrl = "";
+.prfix (!isErrorPage(ugeplanPage))],
         jar
-    );
-
-    if (!isErrorPage(ugeplanPage)) {
-        const $up = cheerio.load(ugeplanPage.html);
+  $up = cheerio.load(ugeplanPage.html);
+        lektiebogUrl = findMenuLink($up, ugeplanPage.url, [/lektiebog/i, /\/diary/i, /homework/i]);
         const subUgeplanLink = findMenuLink($up, ugeplanPage.url, [
             /\/weeklyplansandhomework\/item\/class/i,
-            /^ugeplaner?$/i,
-            /weeklyplan/i
-        ]);
-        if (subUgeplanLink && subUgeplanLink !== ugeplanPage.url) {
-            const deeperPage = await fetchFirstValidPage([subUgeplanLink], jar);
-            if (!isErrorPage(deeperPage)) {
-                ugeplanPage = deeperPage;
+            /^ugeplaner?$/i        k && ubLektik ! (subUgeplanLink && subUgeplanLink !== ugeplanPage.url)wait fetchFirsidPage deeperPage = await fetchFirstValidPage([subUgeplanLink],(subPage)) {
+         (!isErrorPage(deeperPage)) {
+                ugeplanPage = deeperPage;       if (!iePage) {
+ }
+           const ugeplanItems = isErrorPage(ugeplanPage)
+        ? []
+        : extractListItems(ugeplanPage.html, ugeplanPage.url, "Ugeplan", child.name); 
+    // Hent også Lektiebog hvis den findes og indeholder rigtige punkter
+    if (lektiebogUrl && lektiebogUrl !== ugeplanPage.url) {
+        const lektiePage = await fetchFirstValidPage([lektiebogUrl], jar);
+        if (!isErrorPage(lektiePage)) {
+            const lektieItems = extractListItems(lektiePage.html, lektiePage.url, "Lektiebog", child.name).filter(
+                (it) => !/^ingen lektiebog lige nu$/i.test(it.title) !isErrorPagktiePage)
+      if (lektieItems.length > 0) {     ? eactIte l ugeplanItems.push(...lektieItems);
             }
-        }
-    }
-
-    // 2. Beskeder
+        }ekti 2. Beskeder (inkl. fuld beskedtekst for de nyeste)
     const beskederPage = await fetchFirstValidPage(
         [beskederLink, `${child.prefixUrl}/messaging`, `${child.prefixUrl}/Messaging/Index`],
         jar
     );
+    let beskederItems = isErrorPage(beskederPage)
+        ? []
+        : extractListItems(beskederPage.html, beskederPage.url, "Besked", child.name);
+    if (beskederItems.length > 0) {
+        beskederItems = await enrichMessageBodies(beskederItems, beskederPage.url, jar);
+    }
 
-    // 3. Opslagstavle
+    // 3. Opslagstavle / Forside
     const opslagPage =
         opslagLink && opslagLink !== childHome.url
             ? await fetchFirstValidPage([opslagLink, childHome.url], jar)
             : childHome;
+    const opslagItems = isErrorPage(opslagPage)
+        ? []
+        : extractListItems(opslagPage.html, opslagPage.url, "Opslagstavle", child.name);
 
     return {
-        ugeplan: isErrorPage(ugeplanPage)
-            ? []
-            : extractListItems(ugeplanPage.html, ugeplanPage.url, "Ugeplan", child.name),
-        beskeder: isErrorPage(beskederPage)
-            ? []
-            : extractListItems(beskederPage.html, beskederPage.url, "Besked", child.name),
-        opslagstavle: isErrorPage(opslagPage)
-            ? []
-            : extractListItems(opslagPage.html, opslagPage.url, "Opslagstavle", child.name)
+        lektiebog ugeplan: ugeplanItems,
+        beskeder: beskederItems,
+        opslagstavle: opslagItems
     };
 }
 
@@ -503,14 +681,12 @@ async function loginAndFetchIntra() {
 
     const jar = new Map();
 
-    // 1. Åbn login-siden
     let page = await fetchWithCookies(`${baseUrl}/Account/IdpLogin`, jar);
     page = await followAutoForms(page, jar);
 
     let $ = cheerio.load(page.html || "");
     let passInput = $('input[type="password"]').first();
 
-    // Hvis skolen først viser en side med valg af login-metode, prøv direkte login-URL
     if (passInput.length === 0) {
         const directLogin = findMenuLink($, page.url, [/almindelig/i, /brugernavn/i, /login/i, /parent/i]);
         if (directLogin) {
@@ -521,7 +697,6 @@ async function loginAndFetchIntra() {
         }
     }
 
-    // 2. Indsend brugernavn og adgangskode
     if (passInput.length > 0) {
         const form = passInput.closest("form");
         const userInput = form
@@ -538,13 +713,11 @@ async function loginAndFetchIntra() {
         page = await followAutoForms(page, jar);
     }
 
-    // Tjek om vi stadig hænger på login-siden
     $ = cheerio.load(page.html || "");
     if ($('input[type="password"]').length > 0) {
         throw new Error("Login til ForældreIntra fejlede. Tjek brugernavn og adgangskode i Netlify.");
     }
 
-    // 3. Find alle børn på kontoen (både automatisk og evt. fra SKOLEINTRA_CHILD_PATHS)
     const discovered = extractChildrenFromHtml(page.html, page.url, baseUrl);
     const configured = parseConfiguredChildPaths(baseUrl);
 
@@ -568,7 +741,6 @@ async function loginAndFetchIntra() {
         };
     }
 
-    // 4. Hent data for hvert barn (Emma & Philip)
     const allUgeplan = [];
     const allBeskeder = [];
     const allOpslag = [];
